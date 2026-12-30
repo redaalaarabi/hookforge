@@ -1,20 +1,36 @@
 package io.hookforge.server;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Moves unprocessed outbox rows to per-endpoint deliveries. Rows are claimed with FOR UPDATE SKIP LOCKED
- * and marked processed in the same transaction, so a row that commits late is still found on a later run.
- * There is no "id > last seen" cursor.
+ * Moves unprocessed outbox rows to per-endpoint deliveries. Rows are claimed with FOR UPDATE SKIP LOCKED and
+ * marked processed in the same transaction. One relay works at a time, so sequence numbers become visible in order.
+ *
+ * <p>A scan from the start of the unprocessed index reads the dead entry of every row processed since the oldest
+ * open snapshot. So a relay remembers two things: the highest outbox id it has passed, and the database snapshot
+ * it last saw. A row it has not processed either has a higher id, or was written by a transaction that was still
+ * running (or had not started) at that snapshot. The second case is what makes late commits safe: this is not an
+ * "id &gt; last seen" cursor. A new relay knows neither and reads everything once.
  */
 public final class Relay {
+  private record Row(long id, String eventId, String type, String entityId, long version, String data) {
+    static final String COLUMNS = "id, event_id, event_type, entity_id, entity_version, payload";
+  }
+
+  /** What this relay has certainly dealt with: see the class comment. */
+  private record Seen(long highestId, String xmax, String[] running) {}
+
   private final JdbcClient jdbc;
   private final TransactionTemplate tx;
-
   private final Consumer<String> faultPoint;
+  private Seen seen = new Seen(0, "0", new String[0]);
 
   public Relay(JdbcClient jdbc, TransactionTemplate tx) {
     this(jdbc, tx, p -> {});
@@ -28,42 +44,72 @@ public final class Relay {
   }
 
   /** Returns the number of outbox rows fanned out. */
-  public int runOnce(int batch) {
-    // Idle polls must not take row locks.
-    if (jdbc.sql("SELECT 1 FROM outbox WHERE processed_at IS NULL LIMIT 1").query(Integer.class).optional().isEmpty()) return 0;
+  public synchronized int runOnce(int batch) {
     Integer n = tx.execute(status -> {
-      // Lock every endpoint's counter row in id order before doing anything else. Locking them one event at a
-      // time, in whatever order events need them, lets two relays wait on each other and deadlock.
-      jdbc.sql("INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING").update();
-      jdbc.sql("SELECT endpoint_id FROM sequence_counter WHERE lane = 'live' ORDER BY endpoint_id FOR UPDATE").query(String.class).list();
-      var rows = jdbc.sql("SELECT id, event_id, event_type, entity_id, entity_version, payload FROM outbox WHERE processed_at IS NULL ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED")
-          .param(batch)
-          .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getString(6)})
+      jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(727275)").query(Integer.class).single();
+      // Taken before the rows are read: whatever committed before this is visible to the reads below.
+      Object[] snapshot = jdbc.sql("""
+          SELECT pg_snapshot_xmax(s)::text, ARRAY(SELECT x::text FROM pg_snapshot_xip(s) x) FROM pg_current_snapshot() s
+          """).query((rs, i) -> new Object[] {rs.getString(1), rs.getArray(2).getArray()}).single();
+
+      // Late commits first: they have lower ids than the new rows.
+      // Skipped by a new relay, whose "id > 0" read below already covers everything.
+      List<Long> late = seen.highestId() == 0 ? new ArrayList<>() : new ArrayList<>(jdbc.sql("""
+          SELECT id FROM outbox WHERE processed_at IS NULL AND txid = ANY (cast(:running AS text[])::xid8[]) AND id <= :highest
+          UNION ALL
+          SELECT id FROM outbox WHERE processed_at IS NULL AND txid >= cast(:xmax AS xid8) AND id <= :highest
+          """).param("running", seen.running()).param("xmax", seen.xmax()).param("highest", seen.highestId()).query(Long.class).list());
+      late.sort(Comparator.naturalOrder());
+      boolean moreLate = late.size() > batch;
+      if (moreLate) late = late.subList(0, batch);
+      List<Long> fresh = late.size() >= batch ? List.of() : jdbc.sql("SELECT id FROM outbox WHERE processed_at IS NULL AND id > ? ORDER BY id LIMIT ?")
+          .params(seen.highestId(), batch - late.size()).query(Long.class).list();
+      List<Long> wanted = new ArrayList<>(late);
+      wanted.addAll(fresh);
+
+      List<Row> rows = wanted.isEmpty() ? List.of() : jdbc.sql("SELECT " + Row.COLUMNS + " FROM outbox WHERE id = ANY (?) AND processed_at IS NULL ORDER BY id FOR UPDATE SKIP LOCKED")
+          .param(wanted.toArray(Long[]::new))
+          .query((rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getString(6)))
           .list();
-      for (Object[] r : rows) {
-        String eventId = (String) r[1], type = (String) r[2], entityId = (String) r[3], data = (String) r[5];
-        long version = (Long) r[4];
-        // Filter first, then number: endpoints that do not subscribe never see a gap.
-        // Endpoints are visited in id order so concurrent relays lock counter rows in the same order.
-        List<String> targets = jdbc.sql("SELECT id FROM endpoint WHERE cardinality(event_types) = 0 OR ? = ANY (event_types) ORDER BY id")
-            .param(type).query(String.class).list();
-        for (String endpointId : targets) {
-          long seq = jdbc.sql("""
-              INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES (?, 'live', 1)
-              ON CONFLICT (endpoint_id, lane) DO UPDATE SET last_seq = sequence_counter.last_seq + 1
-              RETURNING last_seq
-              """).param(endpointId).query(Long.class).single();
-          String body = Envelope.event(type, eventId, "live", seq, entityId, version, data);
-          jdbc.sql("""
-              INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq)
-              VALUES (?, ?, ?, ?, ?, ?, ?)
-              """).params(eventId, endpointId, type, entityId, version, body, seq).update();
-          faultPoint.accept("after-fanout");
-        }
-        jdbc.sql("UPDATE outbox SET processed_at = now() WHERE id = ?").param(r[0]).update();
+      fanOut(rows);
+
+      // A row skipped because someone else holds its lock must be offered again, so then nothing moves on.
+      if (rows.size() == wanted.size()) {
+        Seen next = new Seen(fresh.isEmpty() ? seen.highestId() : fresh.getLast(),
+            moreLate ? seen.xmax() : (String) snapshot[0], moreLate ? seen.running() : (String[]) snapshot[1]);
+        AfterCommit.run(() -> seen = next);
       }
       return rows.size();
     });
     return n == null ? 0 : n;
+  }
+
+  private void fanOut(List<Row> rows) {
+    Map<String, long[]> sequences = new HashMap<>(); // endpoint -> {value before this batch, last value used}
+    for (Row r : rows) {
+      // Filter first, then number: endpoints that do not subscribe never see a gap.
+      List<String> targets = jdbc.sql("SELECT id FROM endpoint WHERE cardinality(event_types) = 0 OR ? = ANY (event_types) ORDER BY id")
+          .param(r.type()).query(String.class).list();
+      for (String endpointId : targets) {
+        long[] sequence = sequences.computeIfAbsent(endpointId, id -> {
+          long last = jdbc.sql("SELECT last_seq FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live' ORDER BY last_seq DESC LIMIT 1")
+              .param(id).query(Long.class).optional().orElse(0L);
+          return new long[] {last, last};
+        });
+        long seq = ++sequence[1];
+        String body = Envelope.event(r.type(), r.eventId(), "live", seq, r.entityId(), r.version(), r.data());
+        jdbc.sql("""
+            INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """).params(r.eventId(), endpointId, r.type(), r.entityId(), r.version(), body, seq).update();
+        faultPoint.accept("after-fanout");
+      }
+      jdbc.sql("UPDATE outbox SET processed_at = now() WHERE id = ?").param(r.id()).update();
+    }
+    // Append the new value and remove the previous one, so the current one is always the newest index entry.
+    sequences.forEach((endpointId, sequence) -> {
+      jdbc.sql("INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES (?, 'live', ?)").params(endpointId, sequence[1]).update();
+      jdbc.sql("DELETE FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live' AND last_seq = ?").params(endpointId, sequence[0]).update();
+    });
   }
 }

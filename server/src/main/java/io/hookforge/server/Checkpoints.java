@@ -9,8 +9,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -23,19 +26,35 @@ public final class Checkpoints {
   private final JdbcClient jdbc;
   private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
 
+  /** Per endpoint, a sequence number below which no live delivery is pending (see LiveQueue). */
+  private final Map<String, Long> liveFloor = new ConcurrentHashMap<>();
+
   public Checkpoints(JdbcClient jdbc) {
     this.jdbc = jdbc;
   }
 
   /** Builds the checkpoint body for one endpoint, or null if nothing was ever assigned. */
   public String body(String endpointId) {
-    Long highest = jdbc.sql("SELECT last_seq FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live'").param(endpointId).query(Long.class).optional().orElse(null);
+    Long highest = jdbc.sql("SELECT last_seq FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live' ORDER BY last_seq DESC LIMIT 1")
+        .param(endpointId).query(Long.class).optional().orElse(null);
     if (highest == null || highest == 0) return null;
-    List<long[]> pending = jdbc.sql("""
-        SELECT min(seq), max(seq) FROM (
-          SELECT seq, seq - row_number() OVER (ORDER BY seq) AS grp FROM delivery WHERE endpoint_id = ? AND status = 'ready'
-        ) t GROUP BY grp ORDER BY 1
-        """).param(endpointId).query((rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)}).list();
+    long known = liveFloor.getOrDefault(endpointId, 0L);
+    long floor = highest + 1 < known ? 0 : known;
+    // One statement, so one snapshot: a delivery moving from the live to the retry lane is seen in one of them.
+    List<long[]> rows = jdbc.sql("""
+        SELECT seq, lane = 'live' AS live FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane = 'live' AND seq >= :floor
+        UNION ALL
+        SELECT seq, false FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane IN ('retry', 'replay')
+        ORDER BY seq
+        """).param("ep", endpointId).param("floor", floor).query((rs, i) -> new long[] {rs.getLong(1), rs.getBoolean(2) ? 1 : 0}).list();
+    if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+      liveFloor.put(endpointId, rows.stream().filter(r -> r[1] == 1).mapToLong(r -> r[0]).findFirst().orElse(highest + 1));
+    }
+    List<long[]> pending = new ArrayList<>();
+    for (long[] r : rows) {
+      if (!pending.isEmpty() && pending.getLast()[1] >= r[0] - 1) pending.getLast()[1] = r[0];
+      else pending.add(new long[] {r[0], r[0]});
+    }
     ObjectNode n = Envelope.JSON.createObjectNode();
     n.put("type", "hookforge.checkpoint");
     n.put("lane", "live");

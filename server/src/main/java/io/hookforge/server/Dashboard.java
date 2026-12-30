@@ -45,7 +45,7 @@ public final class Dashboard {
   /** Open gaps: runs of consecutive sequence numbers that are pending or dead, and the last 60 minutes of outcomes. */
   public ObjectNode timeline(String endpointId) {
     ObjectNode out = Envelope.JSON.createObjectNode();
-    out.put("highest_seq", jdbc.sql("SELECT COALESCE(max(last_seq), 0) FROM sequence_counter WHERE endpoint_id = ?").param(endpointId).query(Long.class).single());
+    out.put("highest_seq", jdbc.sql("SELECT COALESCE(max(last_seq), 0) FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live'").param(endpointId).query(Long.class).single());
     ArrayNode open = out.putArray("open");
     jdbc.sql("""
         SELECT status, min(seq) AS from_seq, max(seq) AS to_seq, min(created_at) AS since
