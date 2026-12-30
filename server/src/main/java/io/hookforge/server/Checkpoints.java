@@ -28,6 +28,7 @@ public final class Checkpoints {
 
   /** Per endpoint, a sequence number below which no live delivery is pending (see LiveQueue). */
   private final Map<String, Long> liveFloor = new ConcurrentHashMap<>();
+  private final Map<String, Long> highestSeen = new ConcurrentHashMap<>();
 
   public Checkpoints(JdbcClient jdbc) {
     this.jdbc = jdbc;
@@ -36,7 +37,7 @@ public final class Checkpoints {
   /** Builds the checkpoint body for one endpoint, or null if nothing was ever assigned. */
   public String body(String endpointId) {
     long known = liveFloor.getOrDefault(endpointId, 0L);
-    long highest = Sequences.highest(jdbc, endpointId, Math.max(0, known - 1));
+    long highest = Sequences.highest(jdbc, endpointId, highestSeen.getOrDefault(endpointId, 0L));
     if (highest == 0) return null;
     long floor = highest + 1 < known ? 0 : known;
     // One statement, so one snapshot: a delivery moving from the live to the retry lane is seen in one of them.
@@ -47,6 +48,7 @@ public final class Checkpoints {
         ORDER BY seq
         """).param("ep", endpointId).param("floor", floor).query((rs, i) -> new long[] {rs.getLong(1), rs.getBoolean(2) ? 1 : 0}).list();
     if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+      highestSeen.put(endpointId, highest);
       liveFloor.put(endpointId, rows.stream().filter(r -> r[1] == 1).mapToLong(r -> r[0]).findFirst().orElse(highest + 1));
     }
     List<long[]> pending = new ArrayList<>();

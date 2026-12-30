@@ -80,6 +80,8 @@ A restarted relay or dispatcher remembers nothing and reads from the start once.
 
 Upgrading an existing database: stop every instance first. Migration `V5__flat_claims.sql` changes the sequence counter's key, which older code cannot write to.
 
+After restoring a backup, or failing over to a copy of the database, restart every instance, so that no relay or dispatcher keeps a position from the old one.
+
 ## Requirements
 
 Java 25, Maven, Node 24. Everything was run on Linux x86_64 only. Tests, benchmarks and the demo use PostgreSQL 18 binaries downloaded as Maven dependencies. Those include x86_64 builds for Linux, Windows and macOS and no ARM builds. Docker is not used.

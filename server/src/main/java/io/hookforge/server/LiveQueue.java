@@ -43,6 +43,7 @@ final class LiveQueue {
 
   private final String ordering;
   private long floor;
+  private long highestSeen;
   private int parkedCount;
   private final Map<String, TreeSet<Long>> parked = new HashMap<>();
 
@@ -53,6 +54,7 @@ final class LiveQueue {
   LiveQueue copy() {
     LiveQueue c = new LiveQueue(ordering);
     c.floor = floor;
+    c.highestSeen = highestSeen;
     c.parkedCount = parkedCount;
     parked.forEach((entity, seqs) -> c.parked.put(entity, new TreeSet<>(seqs)));
     return c;
@@ -66,8 +68,14 @@ final class LiveQueue {
     return floor;
   }
 
+  /** The highest sequence number assigned when this queue was last read; a lower bound for the next lookup. */
+  long highestSeen() {
+    return highestSeen;
+  }
+
   /** Forgets everything if the sequence numbers went backwards, for example after a restore from backup. */
   void checkAgainst(long highestAssigned) {
+    highestSeen = highestAssigned;
     if (highestAssigned + 1 < floor) {
       floor = 0;
       parked.clear();
