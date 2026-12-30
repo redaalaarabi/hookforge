@@ -171,8 +171,9 @@ public final class Dispatcher {
         SELECT e.id, e.ordering,
                coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.lane = 'live'
                          AND c.last_seq >= coalesce(h.hint, 0) ORDER BY last_seq DESC LIMIT 1), 0) AS highest,
-               EXISTS (SELECT 1 FROM delivery d WHERE d.endpoint_id = e.id AND d.status = 'ready' AND d.lane IN ('retry', 'replay')
-                       AND d.next_attempt_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now())) AS requeued
+               -- A scalar subquery, not EXISTS: EXISTS may be planned as one scan without the endpoint condition.
+               coalesce((SELECT true FROM delivery d WHERE d.endpoint_id = e.id AND d.status = 'ready' AND d.lane IN ('retry', 'replay')
+                         AND d.next_attempt_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now()) LIMIT 1), false) AS requeued
         FROM endpoint e LEFT JOIN unnest(:ids, :hints) AS h (id, hint) ON h.id = e.id
         WHERE e.circuit_open_until IS NULL OR e.circuit_open_until <= now()
         """).param("ids", ids).param("hints", hints).query((rs, i) -> new Object[] {rs.getString(1), rs.getString(2), rs.getLong(3), rs.getBoolean(4)}).list();

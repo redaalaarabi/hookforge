@@ -55,14 +55,19 @@ public final class Relay {
 
       long newest = jdbc.sql("SELECT coalesce(max(id), 0) FROM outbox").query(Long.class).single();
 
-      if (newest < seen.highestId()) seen = new Seen(0, "0", new String[0]); // purged or restored: read everything again
+      // Transaction ids going backwards means this is a different database (a restore or a logical failover):
+      // what was seen before says nothing about it, so read everything again.
+      if (Long.compareUnsigned(Long.parseUnsignedLong((String) snapshot[0]), Long.parseUnsignedLong(seen.xmax())) < 0) {
+        seen = new Seen(0, "0", new String[0]);
+      }
 
-      // Late commits first: they have lower ids than the new rows.
+      // Late commits first: they have lower ids than the new rows. "id + 0" keeps the planner off the id index,
+      // which would read the dead entry of every processed row.
       // Skipped by a new relay, whose "id > 0" read below already covers everything.
       List<Long> late = seen.highestId() == 0 ? new ArrayList<>() : new ArrayList<>(jdbc.sql("""
-          SELECT id FROM outbox WHERE processed_at IS NULL AND txid = ANY (cast(:running AS text[])::xid8[]) AND id <= :highest
+          SELECT id FROM outbox WHERE processed_at IS NULL AND txid = ANY (cast(:running AS text[])::xid8[]) AND id + 0 <= :highest
           UNION ALL
-          SELECT id FROM outbox WHERE processed_at IS NULL AND txid >= cast(:xmax AS xid8) AND id <= :highest
+          SELECT id FROM outbox WHERE processed_at IS NULL AND txid >= cast(:xmax AS xid8) AND id + 0 <= :highest
           """).param("running", seen.running()).param("xmax", seen.xmax()).param("highest", seen.highestId()).query(Long.class).list());
       late.sort(Comparator.naturalOrder());
       boolean moreLate = late.size() > batch;

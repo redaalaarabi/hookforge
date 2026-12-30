@@ -4,7 +4,7 @@ Webhook delivery from a PostgreSQL outbox. A receiver that uses the receiver lib
 
 The version is 0.1.0 and no packages are published. [SPEC.md](SPEC.md) describes the problem, the design and the tests.
 
-**Before relying on it:** with a long transaction open in the same database, the sender fell far behind in the 15-minute test below. The dashboard has no login. See [Limits](#limits).
+**Before relying on it:** the dashboard has no login. See [Limits](#limits).
 
 ## What is here
 
@@ -12,7 +12,7 @@ The version is 0.1.0 and no packages are published. [SPEC.md](SPEC.md) describes
 |---|---|
 | Outbox, relay (`FOR UPDATE SKIP LOCKED`), dispatcher with leases, retries and dead letters | `server/` |
 | [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) symmetric signing (HMAC-SHA256), timestamp tolerance, secret rotation | `receiver-java/.../Signing.java`, `receiver-ts/src/signing.ts` |
-| Per-endpoint sequence numbers without gaps, from a locked counter row, assigned after subscription filtering | `Relay.java`, `V2__sequences.sql` |
+| Per-endpoint sequence numbers without gaps, from a counter written by one relay at a time, assigned after subscription filtering | `Relay.java`, `V2__sequences.sql` |
 | Checkpoints: highest sequence assigned plus the ranges still pending | `Checkpoints.java` |
 | Java receiver: records the sequence in the same transaction as your side effect, computes missing ranges, requests redelivery | `receiver-java/` |
 | TypeScript receiver: the same logic behind a storage interface that you implement | `receiver-ts/` |
@@ -50,6 +50,36 @@ The version is 0.1.0 and no packages are published. [SPEC.md](SPEC.md) describes
 - Events cannot be redelivered after retention removes them. A permanently dead endpoint never receives them.
 - Writes that bypass the outbox are not captured.
 
+## Long-running transactions
+
+PostgreSQL cannot remove old row versions while any transaction that could still see them is open, for example a long report or a forgotten `psql` session. An index scan that passes such a version has to read the table to find out that it is dead.
+
+**What went wrong.** An earlier version looked for work from the start of its indexes every time. The dead entry of every delivery finished since the long transaction began was still there, so each lookup read more than the one before. In the 15-minute test the sender finished 70521 to 95308 deliveries, against 450020 without the open transaction (result files at commit `6cfedd6`). Measured with a transaction open:
+
+- The claim, the relay's counter update and the search for endpoints with work each read thousands of pages per call, and the number kept rising.
+- The dispatcher locked each endpoint row `FOR UPDATE`, which conflicts with the lock PostgreSQL takes on that row when a delivery is inserted. A dispatcher skipped endpoints whose deliveries the relay was still inserting.
+- One change made during review (`fed2c0b`) made each claim read every pending delivery before picking a few. Bisecting with the same load showed that the extra slowdown started there.
+
+**What changed.** Every frequent lookup now starts after the dead entries, so the pages it reads do not depend on how much has been finished.
+
+- A dispatcher remembers, per endpoint, the sequence number to read from. This is safe for new deliveries because only one relay at a time adds them, in sequence order, so none can appear below a number already seen. Retries and replays are kept in separate queues, and a database trigger refuses to move a delivery back.
+- Deliveries waiting behind a failing one of the same entity are remembered by number, so they do not hold that position back.
+- A relay remembers which transactions had not finished when it last looked, and checks their rows again. A row that commits late is still found.
+- The sequence counter gets a new row per relay batch instead of one row updated per event, and is read newest first.
+- The endpoint row is locked `FOR NO KEY UPDATE`.
+- The planner sometimes chose a small-looking index on pending rows for a lookup by id, and read all its dead entries. Those lookups are now written so that it cannot.
+
+A restarted relay or dispatcher remembers nothing and reads from the start once.
+
+**What still gets worse while a transaction stays open:**
+
+- Tables and indexes keep growing, because nothing can be cleaned up. They shrink only partly afterwards.
+- Retries and replays are read from the start of their queues, so claims slow down with the number of retries and replays since the transaction began.
+- Checkpoints read from the oldest pending new delivery. A failing entity holds that back, so checkpoint cost grows.
+- Dashboard queries count whole tables.
+
+Upgrading an existing database: stop every instance first. Migration `V5__flat_claims.sql` changes the sequence counter's key, which older code cannot write to.
+
 ## Requirements
 
 Java 25, Maven, Node 24. Everything was run on Linux x86_64 only. Tests, benchmarks and the demo use PostgreSQL 18 binaries downloaded as Maven dependencies. Those include x86_64 builds for Linux, Windows and macOS and no ARM builds. Docker is not used.
@@ -84,7 +114,7 @@ Every number below comes from `results/*.json`. The section is generated by `scr
 How the measurements differ from the plan in SPEC.md, and what they do not show:
 
 - There are no container CPU or memory limits, and no Docker Compose, Testcontainers, Toxiproxy or k6. Docker was not available. The load generator, receivers, dispatcher and PostgreSQL shared one machine and competed for the same CPUs.
-- PostgreSQL ran with its default settings.
+- PostgreSQL ran with its default settings. Its data directory was on tmpfs, which is memory, so no commit waited for a disk.
 - Nothing was measured over a real network: all requests went over loopback.
 - Latency runs from the creation of the delivery row, at fan-out, to the recorded successful attempt. It does not include the time an event waited in the outbox.
 - The ordering test commits all events first and then drains the backlog, so its latencies are queue times.
@@ -385,9 +415,9 @@ Parameters: seeded_events = 10000; entities = 500; live_events_per_second = 100;
 
 **Scale**
 
-- A transaction that stays open for a long time, in any session of the same database, stops PostgreSQL from removing dead rows. The sender then falls far behind and does not keep up with the load of the open-transaction test.
+- A transaction that stays open for a long time, in any session of the same database, stops PostgreSQL from removing dead rows. See [Long-running transactions](#long-running-transactions).
 - Only one relay assigns sequence numbers at a time.
-- Each claim reads all pending rows of the endpoint, so its cost grows with that endpoint's backlog.
+- A claim reads all of an endpoint's retry and replay queues, and in entity FIFO mode up to 100,000 waiting deliveries are remembered in memory per endpoint.
 - Checkpoints are sent to endpoints one after another, so slow endpoints delay the others.
 - `Receiver.missing` checks every sequence number up to the highest assigned on each call.
 - The replay rate limit applies per dispatcher instance.
