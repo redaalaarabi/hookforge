@@ -55,6 +55,8 @@ public final class Relay {
 
       long newest = jdbc.sql("SELECT coalesce(max(id), 0) FROM outbox").query(Long.class).single();
 
+      if (newest < seen.highestId()) seen = new Seen(0, "0", new String[0]); // purged or restored: read everything again
+
       // Late commits first: they have lower ids than the new rows.
       // Skipped by a new relay, whose "id > 0" read below already covers everything.
       List<Long> late = seen.highestId() == 0 ? new ArrayList<>() : new ArrayList<>(jdbc.sql("""

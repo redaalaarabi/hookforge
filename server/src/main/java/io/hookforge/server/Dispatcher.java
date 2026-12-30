@@ -289,6 +289,7 @@ public final class Dispatcher {
     }
     return due.stream()
         .filter(r -> !queue.parkedBefore(r.entityId(), r.seq()) && !livePending(endpointId, r.entityId(), queue.floor(), r.seq()))
+        .limit(config.batch()) // lazy: a failing endpoint may have thousands of retries waiting
         .toList();
   }
 
