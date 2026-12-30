@@ -26,6 +26,7 @@ This is version 0.1.0. It is not published to Maven or npm, and it has not been 
 **Delivery**
 
 - Delivery is at least once. A timeout can hide a success, so receivers see duplicates. The receiver libraries drop them by sequence number.
+- If a dispatcher dies, the deliveries it had claimed are sent again after their lease expires, 60 seconds by default. Until then they count against the endpoint's concurrency cap, so that endpoint can stall for up to the lease time.
 - With the default settings a delivery is tried 8 times, with waits from 5 seconds up to 12 hours, then becomes a dead letter.
 - Five consecutive network errors, timeouts, 5xx, 408 or 429 responses open the endpoint's circuit for 30 seconds. Then one delivery is sent as a probe.
 

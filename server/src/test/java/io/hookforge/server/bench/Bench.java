@@ -162,6 +162,7 @@ public final class Bench {
     params.put("kill_signal", "SIGKILL (Process.destroyForcibly)");
     params.put("receiver_delay_ms", 20);
     params.put("lease_seconds", 3);
+    params.put("kill_timing", "0 to 100 ms after the new process has claimed deliveries");
     try (BenchKit kit = new BenchKit(20); var rx = new BenchKit.LoadServer()) {
       rx.handler = r -> {
         sleep(20);
@@ -178,13 +179,17 @@ public final class Bench {
       for (int k = 0; k < kills; k++) {
         java.sql.Timestamp started = kit.jdbc.sql("SELECT clock_timestamp()").query(java.sql.Timestamp.class).single();
         Process p = spawn();
-        sleep(1200 + rnd.nextInt(1000));
+        // Wait until this process has claimed deliveries (after any earlier lease has expired), then kill it.
+        long claimDeadline = System.currentTimeMillis() + 30_000;
+        while (claimedBy(kit, started) == 0) {
+          if (System.currentTimeMillis() > claimDeadline) throw new IllegalStateException("the dispatcher claimed nothing within 30 s");
+          sleep(5);
+        }
+        sleep(rnd.nextInt(101));
         p.destroyForcibly();
         p.waitFor();
         killed++;
-        // Deliveries claimed by this process (lease ends after its start plus the lease) and never recorded.
-        if (kit.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'ready' AND locked_until > ?::timestamptz + interval '3 seconds'")
-            .param(started).query(Long.class).single() > 0) killsWithInFlight++;
+        if (claimedBy(kit, started) > 0) killsWithInFlight++; // claimed by this process and never recorded
       }
       long doneAfterKills = count(kit, "SELECT count(*) FROM delivery WHERE status = 'done'");
       Process last = spawn();
@@ -207,6 +212,12 @@ public final class Bench {
       m.put("duplicate_rate_percent", round(100.0 * (rx.requests.get() - unique) / unique));
       return m;
     }
+  }
+
+  /** Unfinished deliveries leased after the given time: a lease from then on ends later than that time plus 3 s. */
+  static long claimedBy(BenchKit kit, java.sql.Timestamp since) {
+    return kit.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'ready' AND locked_until > ?::timestamptz + interval '3 seconds'")
+        .param(since).query(Long.class).single();
   }
 
   static Process spawn() throws Exception {
