@@ -97,7 +97,7 @@ All result files were measured at commit `6cfedd6e9318045888502ee16d542b39377146
 | Test | Outcome | What the runs show |
 |---|---|---|
 | Kill the dispatcher process 100 times | Met | Events never received: 0. Duplicate rate: 0.71 to 2.08 percent. Kills that left deliveries in flight: 100 of 100. |
-| Crash between commit and relay | Not run | No result file. |
+| Crash between commit and relay | Met | Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
 | Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 947.29 to 982.97 ms with a 1 s checkpoint interval. |
 | Transactions commit out of order | Met | A reader polling by `id > last_seen` lost 5185 to 5273 of 8000 events. The relay lost 0. |
@@ -128,7 +128,21 @@ Parameters: events = 10000; kills = 100; kill_signal = SIGKILL (Process.destroyF
 
 #### Crash between commit and relay
 
-Not run. No result file.
+Source: `results/commit-relay-crash-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: rounds = 30; events_committed_per_round = 500; endpoints = 4; relay_batch = 5; kill_signal = SIGKILL (Process.destroyForcibly); relay_killed_after_ms = 0 to 400 after it is ready
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| events_committed | 15000 | 15000 | 15000 | 15000 | 15000 to 15000 |
+| publisher_processes_killed | 30 | 30 | 30 | 30 | 30 to 30 |
+| rounds_where_all_new_events_were_unrelayed_after_the_commit_crash | 30 | 30 | 30 | 30 | 30 to 30 |
+| relay_processes_killed | 30 | 30 | 30 | 30 | 30 to 30 |
+| relay_kills_with_outbox_rows_left | 30 | 30 | 30 | 30 | 30 to 30 |
+| deliveries_expected | 60000 | 60000 | 60000 | 60000 | 60000 to 60000 |
+| delivery_rows | 60000 | 60000 | 60000 | 60000 | 60000 to 60000 |
+| deliveries_never_received | 0 | 0 | 0 | 0 | 0 to 0 |
+| endpoints_with_a_sequence_gap_or_repeat | 0 | 0 | 0 | 0 | 0 to 0 |
 
 #### Drop the final N events
 
