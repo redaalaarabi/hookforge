@@ -98,7 +98,7 @@ All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb
 | Kill the dispatcher process 100 times | Not run | No result file. |
 | Crash between commit and relay | Met | Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
-| Receiver returns 200 and discards 1% | Not run | No result file. |
+| Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 935.76 to 970.99 ms with a 1 s checkpoint interval. |
 | Transactions commit out of order | Not run | No result file. |
 | One of 200 endpoints hangs | Not run | No result file. |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
@@ -167,7 +167,21 @@ Parameters: events_per_case = 1000; final_events_discarded = 1, 10 and 100; even
 
 #### Receiver returns 200 and discards 1%
 
-Not run. No result file.
+Source: `results/detection-time-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: publish_rate_per_second = 200; publish_seconds = 25; discard_percent = 1; checkpoint_interval_seconds = 1; repair_interval_seconds = 1; detection_time_definition = from the moment the receiver discards an event to the moment the receiver has stored the next checkpoint and computed it as missing
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| events_published | 5001 | 5001 | 5002 | 5001 | 5001 to 5002 |
+| events_discarded_silently | 53 | 54 | 51 | 53 | 51 to 54 |
+| discards_detected | 53 | 54 | 51 | 53 | 51 to 54 |
+| events_applied_at_end | 5001 | 5001 | 5002 | 5001 | 5001 to 5002 |
+| all_repaired | true | true | true |  |  |
+| detection_p50_ms | 640.54 | 485.46 | 539.36 | 539.36 | 485.46 to 640.54 |
+| detection_p95_ms | 970.65 | 970.99 | 935.76 | 970.65 | 935.76 to 970.99 |
+| detection_max_ms | 995.04 | 983.62 | 1012.01 | 995.04 | 983.62 to 1012.01 |
+| seconds_from_last_publish_to_all_applied | 0.2 | 1.2 | 1.2 | 1.2 | 0.2 to 1.2 |
 
 #### Transactions commit out of order
 
