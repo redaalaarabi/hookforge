@@ -1,0 +1,43 @@
+package io.hookforge.server;
+
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.Statement;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** One embedded PostgreSQL per test JVM; reset() gives each test an empty, migrated schema. */
+final class TestDb {
+  private static EmbeddedPostgres pg;
+  final DataSource ds;
+  final JdbcClient jdbc;
+  final TransactionTemplate tx;
+
+  private TestDb(DataSource ds) {
+    this.ds = ds;
+    this.jdbc = JdbcClient.create(ds);
+    this.tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+  }
+
+  static synchronized TestDb reset() {
+    try {
+      if (pg == null) pg = EmbeddedPostgres.builder().start();
+      DataSource ds = pg.getPostgresDatabase();
+      try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
+        st.execute("DROP SCHEMA public CASCADE");
+        st.execute("CREATE SCHEMA public");
+      }
+      Schema.migrate(ds);
+      return new TestDb(ds);
+    } catch (IOException | java.sql.SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  static String version(TestDb db) {
+    return db.jdbc.sql("SHOW server_version").query(String.class).single();
+  }
+}
