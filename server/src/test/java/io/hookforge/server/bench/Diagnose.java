@@ -28,8 +28,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Diagnosis tool, not a benchmark: the load of the long-snapshot benchmark with a REPEATABLE READ transaction
- * open, sampled for query statistics, waits and index sizes. At the end auto_explain logs the plans of the
- * application's own claim and relay statements while the snapshot is still open.
+ * open, sampled for query statistics, waits and index sizes. auto_explain logs every plan of the running,
+ * warmed-up instances in the last two seconds of load ("LIVE"), and then, with the load stopped, of a relay run and
+ * a claim by a freshly started dispatcher ("PLANS"), which shows the cost of a restart.
  * Arguments: seconds, output directory, "open" or "control".
  */
 public final class Diagnose {
@@ -112,10 +113,10 @@ public final class Diagnose {
     long nextSample = 30;
     boolean logging = false;
     while ((System.nanoTime() - start) / 1e9 < seconds) {
-      if (!logging && (System.nanoTime() - start) / 1e9 >= seconds - 8) {
+      if (!logging && (System.nanoTime() - start) / 1e9 >= seconds - 2) {
         logging = true;
         report.append("LIVE PLANS from here\n");
-        jdbc.sql("ALTER SYSTEM SET auto_explain.log_min_duration = 2").update();
+        jdbc.sql("ALTER SYSTEM SET auto_explain.log_min_duration = 0").update();
         jdbc.sql("SELECT pg_reload_conf()").query((rs, i) -> 1).list();
         jdbc.sql("SELECT 'LIVE: begin'").query(String.class).single();
       }
