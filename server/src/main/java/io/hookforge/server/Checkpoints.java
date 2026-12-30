@@ -35,10 +35,9 @@ public final class Checkpoints {
 
   /** Builds the checkpoint body for one endpoint, or null if nothing was ever assigned. */
   public String body(String endpointId) {
-    Long highest = jdbc.sql("SELECT last_seq FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live' ORDER BY last_seq DESC LIMIT 1")
-        .param(endpointId).query(Long.class).optional().orElse(null);
-    if (highest == null || highest == 0) return null;
     long known = liveFloor.getOrDefault(endpointId, 0L);
+    long highest = Sequences.highest(jdbc, endpointId, Math.max(0, known - 1));
+    if (highest == 0) return null;
     long floor = highest + 1 < known ? 0 : known;
     // One statement, so one snapshot: a delivery moving from the live to the retry lane is seen in one of them.
     List<long[]> rows = jdbc.sql("""

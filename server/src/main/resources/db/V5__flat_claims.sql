@@ -6,10 +6,12 @@ ALTER TABLE sequence_counter DROP CONSTRAINT sequence_counter_pkey;
 ALTER TABLE sequence_counter ADD PRIMARY KEY (endpoint_id, lane, last_seq);
 
 -- Outbox: the writing transaction's id lets the relay find rows that committed late without rescanning from the
--- start. Existing rows get 0 and are found by the first full scan.
+-- start. Existing rows get 0 and are found by a relay's first scan, which reads by id.
+-- The index is deliberately not partial. A partial index on unprocessed rows looks almost empty to the planner,
+-- which then uses it for lookups it does not narrow and reads the dead entry of every processed row.
 ALTER TABLE outbox ADD COLUMN txid xid8 NOT NULL DEFAULT '0';
 ALTER TABLE outbox ALTER COLUMN txid SET DEFAULT pg_current_xact_id();
-CREATE INDEX outbox_unprocessed_txid ON outbox (txid, id) WHERE processed_at IS NULL;
+CREATE INDEX outbox_txid ON outbox (txid);
 
 -- Pending deliveries, read for one endpoint and lane from a sequence number onwards.
 CREATE INDEX delivery_pending ON delivery (endpoint_id, lane, seq) WHERE status = 'ready';

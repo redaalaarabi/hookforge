@@ -110,7 +110,15 @@ public final class Diagnose {
     long start = System.nanoTime();
     int published = 0, lastPublished = 0, lastReceived = 0;
     long nextSample = 30;
+    boolean logging = false;
     while ((System.nanoTime() - start) / 1e9 < seconds) {
+      if (!logging && (System.nanoTime() - start) / 1e9 >= seconds - 8) {
+        logging = true;
+        report.append("LIVE PLANS from here\n");
+        jdbc.sql("ALTER SYSTEM SET auto_explain.log_min_duration = 2").update();
+        jdbc.sql("SELECT pg_reload_conf()").query((rs, i) -> 1).list();
+        jdbc.sql("SELECT 'LIVE: begin'").query(String.class).single();
+      }
       long due = start + (long) (published * 1e9 / 50);
       long wait = (due - System.nanoTime()) / 1_000_000;
       if (wait > 0) Thread.sleep(wait);
@@ -131,6 +139,9 @@ public final class Diagnose {
       }
     }
 
+    jdbc.sql("ALTER SYSTEM SET auto_explain.log_min_duration = -1").update();
+    jdbc.sql("SELECT pg_reload_conf()").query((rs, i) -> 1).list();
+    jdbc.sql("SELECT 'LIVE: end'").query(String.class).single();
     report.append("TOTAL seconds=").append(seconds).append(" published=").append(published).append(" delivered=").append(received.get()).append('\n');
 
     // Plans of the application's own statements, with the snapshot still open and the load stopped.

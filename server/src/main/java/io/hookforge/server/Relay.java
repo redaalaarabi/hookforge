@@ -31,6 +31,7 @@ public final class Relay {
   private final TransactionTemplate tx;
   private final Consumer<String> faultPoint;
   private Seen seen = new Seen(0, "0", new String[0]);
+  private final Map<String, Long> lastAssigned = new HashMap<>();
 
   public Relay(JdbcClient jdbc, TransactionTemplate tx) {
     this(jdbc, tx, p -> {});
@@ -51,6 +52,8 @@ public final class Relay {
       Object[] snapshot = jdbc.sql("""
           SELECT pg_snapshot_xmax(s)::text, ARRAY(SELECT x::text FROM pg_snapshot_xip(s) x) FROM pg_current_snapshot() s
           """).query((rs, i) -> new Object[] {rs.getString(1), rs.getArray(2).getArray()}).single();
+
+      long newest = jdbc.sql("SELECT coalesce(max(id), 0) FROM outbox").query(Long.class).single();
 
       // Late commits first: they have lower ids than the new rows.
       // Skipped by a new relay, whose "id > 0" read below already covers everything.
@@ -75,7 +78,9 @@ public final class Relay {
 
       // A row skipped because someone else holds its lock must be offered again, so then nothing moves on.
       if (rows.size() == wanted.size()) {
-        Seen next = new Seen(fresh.isEmpty() ? seen.highestId() : fresh.getLast(),
+        // With fewer new rows than asked for, everything up to the newest id has been looked at.
+        long passed = late.size() + fresh.size() < batch ? Math.max(newest, seen.highestId()) : seen.highestId();
+        Seen next = new Seen(fresh.isEmpty() ? passed : Math.max(passed, fresh.getLast()),
             moreLate ? seen.xmax() : (String) snapshot[0], moreLate ? seen.running() : (String[]) snapshot[1]);
         AfterCommit.run(() -> seen = next);
       }
@@ -92,8 +97,7 @@ public final class Relay {
           .param(r.type()).query(String.class).list();
       for (String endpointId : targets) {
         long[] sequence = sequences.computeIfAbsent(endpointId, id -> {
-          long last = jdbc.sql("SELECT last_seq FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live' ORDER BY last_seq DESC LIMIT 1")
-              .param(id).query(Long.class).optional().orElse(0L);
+          long last = Sequences.highest(jdbc, id, lastAssigned.getOrDefault(id, 0L));
           return new long[] {last, last};
         });
         long seq = ++sequence[1];
@@ -110,6 +114,7 @@ public final class Relay {
     sequences.forEach((endpointId, sequence) -> {
       jdbc.sql("INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES (?, 'live', ?)").params(endpointId, sequence[1]).update();
       jdbc.sql("DELETE FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live' AND last_seq = ?").params(endpointId, sequence[0]).update();
+      AfterCommit.run(() -> lastAssigned.put(endpointId, sequence[1]));
     });
   }
 }

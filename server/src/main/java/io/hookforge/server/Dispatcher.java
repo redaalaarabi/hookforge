@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -164,13 +165,17 @@ public final class Dispatcher {
 
   private List<Claimed> claimAll() {
     // Endpoints that may have work. The highest sequence number costs one index probe however old the history is.
+    String[] ids = queues.keySet().toArray(String[]::new);
+    Long[] hints = Arrays.stream(ids).map(id -> Math.max(0, queues.get(id).floor() - 1)).toArray(Long[]::new);
     var endpoints = jdbc.sql("""
         SELECT e.id, e.ordering,
-               coalesce((SELECT max(last_seq) FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.lane = 'live'), 0) AS highest,
+               coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.lane = 'live'
+                         AND c.last_seq >= coalesce(h.hint, 0) ORDER BY last_seq DESC LIMIT 1), 0) AS highest,
                EXISTS (SELECT 1 FROM delivery d WHERE d.endpoint_id = e.id AND d.status = 'ready' AND d.lane IN ('retry', 'replay')
                        AND d.next_attempt_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now())) AS requeued
-        FROM endpoint e WHERE e.circuit_open_until IS NULL OR e.circuit_open_until <= now()
-        """).query((rs, i) -> new Object[] {rs.getString(1), rs.getString(2), rs.getLong(3), rs.getBoolean(4)}).list();
+        FROM endpoint e LEFT JOIN unnest(:ids, :hints) AS h (id, hint) ON h.id = e.id
+        WHERE e.circuit_open_until IS NULL OR e.circuit_open_until <= now()
+        """).param("ids", ids).param("hints", hints).query((rs, i) -> new Object[] {rs.getString(1), rs.getString(2), rs.getLong(3), rs.getBoolean(4)}).list();
     List<Claimed> out = new ArrayList<>();
     for (Object[] e : endpoints) {
       LiveQueue queue = queues.get((String) e[0]);
@@ -197,8 +202,7 @@ public final class Dispatcher {
       boolean unordered = ordering.equals("none");
       LiveQueue known = queues.get(endpointId);
       LiveQueue queue = known != null && known.ordering().equals(ordering) ? known.copy() : new LiveQueue(ordering);
-      long highest = jdbc.sql("SELECT coalesce(max(last_seq), 0) FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live'")
-          .param(endpointId).query(Long.class).single();
+      long highest = Sequences.highest(jdbc, endpointId, Math.max(0, queue.floor() - 1));
 
       // Requests in flight. Claims of this endpoint are serialized by the row lock above. Live requests are at or
       // above the queue's floor, or are parked heads; the retry and replay lanes are read in full.
@@ -247,9 +251,11 @@ public final class Dispatcher {
       }
       if (ids.isEmpty()) return List.<Claimed>of();
       List<String> secrets = e[2] == null ? List.of((String) e[1]) : List.of((String) e[1], (String) e[2]);
+      // "Not finished" is written this way on purpose: with status = 'ready' the planner may look these ids up in a
+      // partial index on pending rows, which after an ANALYZE of an empty queue it believes to be tiny.
       return jdbc.sql("""
           UPDATE delivery SET locked_until = now() + make_interval(secs => :lease)
-          WHERE id = ANY (:ids) AND status = 'ready' AND (locked_until IS NULL OR locked_until < now())
+          WHERE id = ANY (:ids) AND status <> 'done' AND status <> 'dead' AND (locked_until IS NULL OR locked_until < now())
           RETURNING id, event_id, payload, attempts, lane
           """)
           .param("lease", config.lease().toMillis() / 1000.0).param("ids", ids.toArray(Long[]::new))
