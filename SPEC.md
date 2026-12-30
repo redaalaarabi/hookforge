@@ -10,8 +10,7 @@ Webhook senders deliver at least once, retry for a while, then stop. The
 receiver cannot tell that an event never arrived. Common ordering modes block
 the whole endpoint when one delivery fails.
 
-Before quoting any vendor's behaviour in the README, verify it in their current
-documentation and link it. Starting points:
+Related documentation:
 [RevenueCat webhooks](https://www.revenuecat.com/docs/integrations/webhooks),
 [ElevenLabs webhooks](https://elevenlabs.io/docs/eleven-api/resources/webhooks),
 [Resend retries and replays](https://resend.com/docs/webhooks/retries-and-replays),
@@ -32,8 +31,6 @@ documentation and link it. Starting points:
 
 ## What it cannot guarantee
 
-State these in the README.
-
 - Exactly-once delivery over HTTP. A timeout can hide a success.
 - Arrival order when a timed-out request lands late.
 - Completeness checks for receivers without the library.
@@ -43,8 +40,10 @@ State these in the README.
 
 ## Fault and benchmark plan
 
-Docker Compose with fixed CPU and memory limits. Record the hardware, run three
-times, report the spread. These are targets to test, not results.
+The plan is Docker Compose with fixed CPU and memory limits, three runs of each
+measurement, and the hardware and spread reported. The criteria below are
+targets, not results. The [README](README.md) reports what was measured and how
+it differs from this plan.
 
 | Test | Pass criterion or measurement |
 |---|---|
@@ -73,4 +72,4 @@ Each ends with its tests passing in CI.
 
 Java LTS with Spring Boot, plain SQL through `JdbcClient`, JDK `HttpClient`,
 PostgreSQL 18, Testcontainers, Toxiproxy, k6, Next.js with TypeScript,
-Playwright. Check current versions before pinning them.
+Playwright.
