@@ -187,13 +187,20 @@ class RememberedPositionTest {
       }));
     }
     var checkpoints = new Checkpoints(db.jdbc);
+    // Without a replay in between, "pending before and after" means pending throughout: a finished delivery only
+    // becomes pending again through a replay.
+    Object noReplay = new Object();
     background.add(Thread.ofPlatform().start(() -> {
       while (!stop.get()) {
         for (String ep : List.of("entity", "endpoint", "none")) {
-          Set<Long> before = pending(ep);
-          String body = checkpoints.body(ep);
-          Set<Long> stayed = pending(ep);
-          stayed.retainAll(before);
+          String body;
+          Set<Long> stayed;
+          synchronized (noReplay) {
+            Set<Long> before = pending(ep);
+            body = checkpoints.body(ep);
+            stayed = pending(ep);
+            stayed.retainAll(before);
+          }
           if (body == null) continue;
           List<Range> ranges = new ArrayList<>();
           for (var r : Envelope.parse(body).path("pending")) ranges.add(new Range(r.get(0).asLong(), r.get(1).asLong()));
@@ -209,7 +216,9 @@ class RememberedPositionTest {
       var replay = new Replay(db.jdbc);
       while (!stop.get()) {
         long from = 1 + pick.nextInt(500);
-        replay.redeliver(List.of("entity", "endpoint", "none").get(pick.nextInt(3)), from, from + 3);
+        synchronized (noReplay) {
+          replay.redeliver(List.of("entity", "endpoint", "none").get(pick.nextInt(3)), from, from + 3);
+        }
         pause(40);
       }
     }));

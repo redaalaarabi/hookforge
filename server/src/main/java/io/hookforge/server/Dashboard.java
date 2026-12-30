@@ -50,9 +50,11 @@ public final class Dashboard {
     jdbc.sql("""
         SELECT status, min(seq) AS from_seq, max(seq) AS to_seq, min(created_at) AS since
         FROM (SELECT seq, status, created_at, seq - row_number() OVER (PARTITION BY status ORDER BY seq) AS grp
-              FROM delivery WHERE endpoint_id = ? AND status IN ('ready', 'dead')) t
+              FROM (SELECT seq, status, created_at FROM delivery WHERE endpoint_id = :ep AND status = 'ready'
+                    UNION ALL
+                    SELECT seq, status, created_at FROM delivery WHERE endpoint_id = :ep AND status = 'dead') open) t
         GROUP BY status, grp ORDER BY min(seq)
-        """).param(endpointId).query((rs, i) -> {
+        """).param("ep", endpointId).query((rs, i) -> {
           ObjectNode n = Envelope.JSON.createObjectNode();
           n.put("status", rs.getString("status").equals("ready") ? "pending" : "dead");
           n.put("from", rs.getLong("from_seq"));
