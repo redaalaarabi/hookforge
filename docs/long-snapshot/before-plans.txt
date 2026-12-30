@@ -1,0 +1,78 @@
+
+#### 46.8 ms  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id 	WHE
+	HashAggregate  (cost=6132.91..6133.01 rows=10 width=4) (actual time=46.739..46.744 rows=10.00 loops=1)
+	  Group Key: d.endpoint_id
+	  Buffers: shared hit=12928
+	  ->  Hash Join  (cost=16.44..6081.47 rows=20575 width=4) (actual time=5.279..37.734 rows=60981.00 loops=1)
+	        Hash Cond: (d.endpoint_id = e.id)
+	        Buffers: shared hit=12928
+	        ->  Index Scan using delivery_ready on delivery d  (cost=0.29..5903.17 rows=60964 width=4) (actual time=5.253..27.389 rows=60981.00 loops=1)
+	              Index Cond: (next_attempt_at <= now())
+	              Filter: ((locked_until IS NULL) OR (locked_until < now()))
+	              Rows Removed by Filter: 80
+	              Buffers: shared hit=12927
+	        ->  Hash  (cost=14.80..14.80 rows=108 width=32) (actual time=0.019..0.021 rows=10.00 loops=1)
+	              Buffers: shared hit=1
+	              ->  Seq Scan on endpoint e  (cost=0.00..14.80 rows=108 width=32) (actual time=0.012..0.014 rows=10.00 loops=1)
+	                    Filter: ((circuit_open_until IS NULL) OR (circuit_open_until <= now()))
+	                    Buffers: shared hit=1
+
+#### 26.4 ms  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_unti
+	Index Scan using delivery_ready on delivery  (cost=0.29..5903.30 rows=1 width=6) (actual time=5.982..26.376 rows=8.00 loops=1)
+	  Filter: ((endpoint_id = 'ep1'::text) AND (locked_until > now()))
+	  Rows Removed by Filter: 61053
+	  Buffers: shared hit=12927
+
+#### 7.0 ms  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLI
+	Insert on sequence_counter  (cost=0.00..13.20 rows=0 width=0) (actual time=7.038..7.038 rows=0.00 loops=1)
+	  Conflict Resolution: NOTHING
+	  Tuples Inserted: 0
+	  Conflicting Tuples: 10
+	  Buffers: shared hit=7674
+	  ->  Seq Scan on endpoint  (cost=0.00..13.20 rows=320 width=72) (actual time=0.006..0.013 rows=10.00 loops=1)
+	        Buffers: shared hit=1
+
+#### 5.9 ms  SELECT endpoint_id FROM sequence_counter WHERE lane = 'live' ORDER BY endpoint_id FOR UPDA
+	LockRows  (cost=0.26..482.80 rows=10 width=10) (actual time=0.682..5.842 rows=10.00 loops=1)
+	  Buffers: shared hit=7673
+	  ->  Index Scan using sequence_counter_pkey on sequence_counter  (cost=0.26..482.70 rows=10 width=10) (actual time=0.670..5.818 rows=10.00 loops=1)
+	        Index Cond: (lane = 'live'::text)
+	        Buffers: shared hit=7663
+
+#### 1.4 ms  SELECT 1 FROM outbox WHERE processed_at IS NULL LIMIT 1 	Limit  (cost=0.27..4.44 rows=1 wi
+	Limit  (cost=0.27..4.44 rows=1 width=4) (actual time=1.386..1.386 rows=1.00 loops=1)
+	  Buffers: shared hit=367
+	  ->  Index Only Scan using outbox_unprocessed on outbox  (cost=0.27..146.54 rows=35 width=4) (actual time=1.384..1.384 rows=1.00 loops=1)
+	        Heap Fetches: 11998
+	        Buffers: shared hit=367
+
+#### 1.3 ms  SELECT id, event_id, event_type, entity_id, entity_version, payload FROM outbox WHERE proc
+	Limit  (cost=0.27..146.89 rows=35 width=47) (actual time=1.262..1.269 rows=8.00 loops=1)
+	  Buffers: shared hit=374
+	  ->  LockRows  (cost=0.27..146.89 rows=35 width=47) (actual time=1.261..1.267 rows=8.00 loops=1)
+	        Buffers: shared hit=374
+	        ->  Index Scan using outbox_unprocessed on outbox  (cost=0.27..146.54 rows=35 width=47) (actual time=1.257..1.260 rows=8.00 loops=1)
+	              Filter: (processed_at IS NULL)
+	              Buffers: shared hit=366
+
+#### 1.0 ms  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) 	ON CONF
+	Insert on sequence_counter  (cost=0.00..0.01 rows=1 width=72) (actual time=0.866..0.868 rows=1.00 loops=1)
+	  Conflict Resolution: UPDATE
+	  Conflict Arbiter Indexes: sequence_counter_pkey
+	  Tuples Inserted: 0
+	  Conflicting Tuples: 1
+	  Buffers: shared hit=770
+	  ->  Result  (cost=0.00..0.01 rows=1 width=72) (actual time=0.002..0.002 rows=1.00 loops=1)
+
+#### 0.3 ms  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payloa
+	Insert on delivery  (cost=0.00..0.02 rows=0 width=0) (actual time=0.172..0.173 rows=0.00 loops=1)
+	  Buffers: shared hit=38
+	  ->  Result  (cost=0.00..0.02 rows=1 width=276) (actual time=0.048..0.048 rows=1.00 loops=1)
+	        Buffers: shared hit=14
+
+#### 0.1 ms  UPDATE outbox SET processed_at = now() WHERE id = $1 	Query Parameters: $1 = '11998'
+	Update on outbox  (cost=0.29..8.30 rows=0 width=0) (actual time=0.051..0.051 rows=0.00 loops=1)
+	  Buffers: shared hit=11
+	  ->  Index Scan using outbox_pkey on outbox  (cost=0.29..8.30 rows=1 width=14) (actual time=0.008..0.008 rows=1.00 loops=1)
+	        Index Cond: (id = '11998'::bigint)
+	        Buffers: shared hit=3

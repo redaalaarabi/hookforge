@@ -58,7 +58,7 @@ PostgreSQL cannot remove old row versions while any transaction that could still
 
 - The claim, the relay's counter update and the search for endpoints with work each read thousands of pages per call, and the number kept rising.
 - The dispatcher locked each endpoint row `FOR UPDATE`, which conflicts with the lock PostgreSQL takes on that row when a delivery is inserted. A dispatcher skipped endpoints whose deliveries the relay was still inserting.
-- One change made during review (`fed2c0b`) made each claim read every pending delivery before picking a few. Bisecting with the same load showed that the extra slowdown started there.
+- These faults were already there before the changes made during review. Short runs of the old code vary widely, and bisecting them did not single out one of those changes. The evidence is in [docs/long-snapshot](docs/long-snapshot/README.md).
 
 **What changed.** Every frequent lookup now starts after the dead entries, so the pages it reads do not depend on how much has been finished.
 

@@ -1,0 +1,52 @@
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=2.018..2.019 rows=1.00 loops=1)
+	  Buffers: shared hit=1784 read=112
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=1.858..1.859 rows=1.00 loops=1)
+	  Buffers: shared hit=1468 read=110
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=1.456..1.456 rows=1.00 loops=1)
+	  Buffers: shared hit=1378 read=103
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=1.095..1.095 rows=1.00 loops=1)
+	  Buffers: shared hit=970 read=54
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=0.837..0.837 rows=1.00 loops=1)
+	  Buffers: shared hit=769 read=37
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=0.947..0.948 rows=1.00 loops=1)
+	  Buffers: shared hit=766 read=51
+
+	Function Scan on pgstatindex  (cost=0.01..0.01 rows=1 width=8) (actual time=0.124..0.124 rows=1.00 loops=1)
+	  Buffers: shared hit=84
+
+#### 81 blocks  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.i
+	  Hash Cond: (e.id = (h.id)::text)
+	  Buffers: shared hit=81
+	  ->  Seq Scan on endpoint e  (cost=0.00..14.80 rows=108 width=64) (actual time=0.007..0.010 rows=10.00 loops=1)
+	        Filter: ((circuit_open_until IS NULL) OR (circuit_open_until <= now()))
+	        Buffers: shared hit=1
+	  ->  Hash  (cost=0.11..0.11 rows=10 width=40) (actual time=0.011..0.011 rows=10.00 loops=1)
+	        ->  Function Scan on h  (cost=0.01..0.11 rows=10 width=40) (actual time=0.006..0.008 rows=10.00 loops=1)
+	    ->  Limit  (cost=248.43..248.43 rows=1 width=8) (actual time=0.010..0.010 rows=1.00 loops=10)
+	          Buffers: shared hit=50
+	          ->  Sort  (cost=248.43..248.43 rows=1 width=8) (actual time=0.009..0.009 rows=1.00 loops=10)
+	                Sort Key: c.last_seq DESC
+	                Sort Method: quicksort  Memory: 25kB
+	                Buffers: shared hit=50
+	                ->  Bitmap Heap Scan on sequence_counter c  (cost=244.40..248.42 rows=1 width=8) (actual time=0.008..0.008 rows=1.00 loops=10)
+	                      Recheck Cond: ((endpoint_id = e.id) AND (lane = 'live'::text) AND (last_seq >= COALESCE(h.hint, '0'::bigint)))
+	                      Buffers: shared hit=50
+	                      ->  Bitmap Index Scan on sequence_counter_pkey  (cost=0.00..244.40 rows=1 width=0) (actual time=0.006..0.006 rows=2.00 loops=10)
+	                            Index Cond: ((endpoint_id = e.id) AND (lane = 'live'::text) AND (last_seq >= COALESCE(h.hint, '0'::bigint)))
+	                            Buffers: shared hit=30
+	    ->  Limit  (cost=0.39..460.79 rows=1 width=1) (actual time=0.006..0.006 rows=0.00 loops=10)
+	          Buffers: shared hit=30
+	          ->  Index Scan using delivery_pending on delivery d  (cost=0.39..460.79 rows=1 width=1) (actual time=0.006..0.006 rows=0.0
+
+#### 51 blocks  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status 
+	  Buffers: shared hit=51 dirtied=1 written=1
+	  ->  Index Scan using delivery_pkey on delivery  (cost=0.42..12.90 rows=1 width=14) (actual time=0.013..0.015 rows=2.00 loops=1)
+	        Index Cond: (id = ANY ('{119191,119201}'::bigint[]))
+	        Filter: ((status <> 'done'::text) AND (status <> 'dead'::text) AND ((locked_until IS NULL) OR (locked_until < now())))
+	        Buffers: shared hit=5

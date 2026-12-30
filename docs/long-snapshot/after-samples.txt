@@ -1,0 +1,94 @@
+== t=30s published_in_window=1501 delivered_in_window=14980 claim_round_ms p50/p99=10.0/17.7 relay_batch_ms p50/p99=5.0/17.0
+      2562 calls     5305 ms      154 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     15000 calls     4020 ms       19 blocks/call  UPDATE delivery SET status = $3, attempts = $1, locked_until = $4 WHERE id = $2
+     21904 calls     3946 ms       15 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = $2 AND lane = $3 AND seq >= $4 AND locked_u
+     15000 calls     1003 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     15000 calls      872 ms       14 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+     11615 calls      866 ms       25 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> $3 AND 
+     43707 calls      313 ms        2 blocks/call  SELECT id, seq, entity_id, next_attempt_at <= now() AS due, coalesce(locked_until > now(), $4) AS leased FROM 
+  waits: none
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=234 delivery_endpoint_seq=196 delivery_leased=125 delivery_pending=182 delivery_pkey=104 outbox_event_id_key=7 outbox_pkey=5 outbox_txid=5 sequence_counter_pkey=96
+  dead tuples: endpoint=0 outbox=1453 delivery=29528 sequence_counter=11250
+== t=60s published_in_window=1501 delivered_in_window=15030 claim_round_ms p50/p99=15.2/23.3 relay_batch_ms p50/p99=5.5/8.6
+      1984 calls     9535 ms      386 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     16904 calls     7459 ms       38 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND lane = 'live' AND seq >= $2 AND
+     15007 calls     3460 ms       21 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     15007 calls      929 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     15000 calls      923 ms       16 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+     11277 calls      888 ms       29 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+      1163 calls      382 ms       57 blocks/call  SELECT id FROM outbox WHERE processed_at IS NULL AND txid = ANY (cast($1 AS text[])::xid8[]) AND id + 0 <= $2 
+  waits: on-cpu=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=480 delivery_endpoint_seq=391 delivery_leased=249 delivery_pending=364 delivery_pkey=203 outbox_event_id_key=18 outbox_pkey=9 outbox_txid=9 sequence_counter_pkey=192
+  dead tuples: endpoint=0 outbox=2978 delivery=59782 sequence_counter=23110
+== t=90s published_in_window=1500 delivered_in_window=14990 claim_round_ms p50/p99=5.7/11.5 relay_batch_ms p50/p99=5.0/8.7
+     14990 calls     4283 ms       21 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     14990 calls      951 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     11850 calls      893 ms       30 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+     14980 calls      828 ms       17 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      3577 calls      638 ms       67 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     37006 calls      424 ms        4 blocks/call  SELECT last_seq FROM sequence_counter WHERE endpoint_id = $1 AND lane = 'live' AND last_seq >= $2 ORDER BY las
+     50332 calls      371 ms        3 blocks/call  SELECT id, seq, entity_id, next_attempt_at <= now() AS due, coalesce(locked_until > now(), false) AS leased FR
+  waits: none
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=710 delivery_endpoint_seq=582 delivery_leased=376 delivery_pending=546 delivery_pkey=304 outbox_event_id_key=28 outbox_pkey=13 outbox_txid=13 sequence_counter_pkey=295
+  dead tuples: endpoint=0 outbox=4490 delivery=89710 sequence_counter=35050
+== t=120s published_in_window=1499 delivered_in_window=14990 claim_round_ms p50/p99=5.5/11.6 relay_batch_ms p50/p99=5.0/9.2
+     15000 calls     4264 ms       21 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     15000 calls      952 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     11836 calls      908 ms       30 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+     14980 calls      831 ms       17 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      3603 calls      656 ms       71 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     37193 calls      503 ms        4 blocks/call  SELECT last_seq FROM sequence_counter WHERE endpoint_id = $1 AND lane = 'live' AND last_seq >= $2 ORDER BY las
+     50726 calls      386 ms        3 blocks/call  SELECT id, seq, entity_id, next_attempt_at <= now() AS due, coalesce(locked_until > now(), false) AS leased FR
+  waits: on-cpu=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=953 delivery_endpoint_seq=774 delivery_leased=505 delivery_pending=729 delivery_pkey=406 outbox_event_id_key=38 outbox_pkey=17 outbox_txid=17 sequence_counter_pkey=393
+  dead tuples: endpoint=0 outbox=5979 delivery=119839 sequence_counter=46830
+== t=150s published_in_window=1500 delivered_in_window=15000 claim_round_ms p50/p99=9.3/15.1 relay_batch_ms p50/p99=5.4/9.4
+     14990 calls     4206 ms       22 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     14990 calls      978 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     11670 calls      934 ms       30 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+     14990 calls      902 ms       16 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      2661 calls      539 ms       71 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     34811 calls      471 ms        4 blocks/call  SELECT last_seq FROM sequence_counter WHERE endpoint_id = $1 AND lane = 'live' AND last_seq >= $2 ORDER BY las
+     23141 calls      462 ms        7 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND lane = 'live' AND seq >= $2 AND
+  waits: none
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1183 delivery_endpoint_seq=974 delivery_leased=631 delivery_pending=916 delivery_pkey=506 outbox_event_id_key=49 outbox_pkey=21 outbox_txid=21 sequence_counter_pkey=490
+  dead tuples: endpoint=0 outbox=7496 delivery=149889 sequence_counter=58640
+== t=180s published_in_window=1500 delivered_in_window=15000 claim_round_ms p50/p99=9.2/14.9 relay_batch_ms p50/p99=5.4/9.4
+     15000 calls     4236 ms       22 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     15000 calls      963 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     11674 calls      931 ms       30 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+     14999 calls      910 ms       16 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      2707 calls      550 ms       71 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     34823 calls      476 ms        4 blocks/call  SELECT last_seq FROM sequence_counter WHERE endpoint_id = $1 AND lane = 'live' AND last_seq >= $2 ORDER BY las
+     23142 calls      465 ms        7 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND lane = 'live' AND seq >= $2 AND
+  waits: Timeout:VacuumDelay=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1421 delivery_endpoint_seq=1169 delivery_leased=756 delivery_pending=1100 delivery_pkey=606 outbox_event_id_key=60 outbox_pkey=26 outbox_txid=25 sequence_counter_pkey=591
+  dead tuples: endpoint=0 outbox=9031 delivery=179760 sequence_counter=70600
+== t=210s published_in_window=1501 delivered_in_window=15010 claim_round_ms p50/p99=9.6/15.5 relay_batch_ms p50/p99=5.4/9.1
+     15010 calls     3997 ms       22 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     11679 calls      968 ms       30 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+     15010 calls      903 ms        4 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+     15010 calls      902 ms       16 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      2626 calls      542 ms       71 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     22911 calls      431 ms        7 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND lane = 'live' AND seq >= $2 AND
+     34590 calls      374 ms        5 blocks/call  SELECT last_seq FROM sequence_counter WHERE endpoint_id = $1 AND lane = 'live' AND last_seq >= $2 ORDER BY las
+  waits: none
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1645 delivery_endpoint_seq=1365 delivery_leased=882 delivery_pending=1281 delivery_pkey=707 outbox_event_id_key=67 outbox_pkey=30 outbox_txid=30 sequence_counter_pkey=689
+  dead tuples: endpoint=0 outbox=10500 delivery=209912 sequence_counter=82030
+LIVE PLANS from here
+== t=240s published_in_window=1500 delivered_in_window=14990 claim_round_ms p50/p99=9.8/15.5 relay_batch_ms p50/p99=5.4/10.2
+     14980 calls     4163 ms       22 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     11629 calls      984 ms       30 blocks/call  UPDATE delivery SET locked_until = now() + make_interval(secs => $1) WHERE id = ANY ($2) AND status <> 'done' 
+     14990 calls      959 ms       16 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+     14980 calls      792 ms        3 blocks/call  INSERT INTO attempt (delivery_id, endpoint_id, status_code, error, duration_ms) VALUES ($1, $2, $3, $4, $5)
+      2584 calls      562 ms       71 blocks/call  SELECT e.id, e.ordering, coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.la
+     22741 calls      445 ms        7 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND lane = 'live' AND seq >= $2 AND
+     34372 calls      391 ms        4 blocks/call  SELECT last_seq FROM sequence_counter WHERE endpoint_id = $1 AND lane = 'live' AND last_seq >= $2 ORDER BY las
+  waits: Client:ClientRead=2 on-cpu=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1879 delivery_endpoint_seq=1564 delivery_leased=1011 delivery_pending=1465 delivery_pkey=807 outbox_event_id_key=77 outbox_pkey=34 outbox_txid=34 sequence_counter_pkey=786
+  dead tuples: endpoint=0 outbox=12019 delivery=239876 sequence_counter=93830
+TOTAL seconds=240 published=12002 delivered=120004
+== end of load
+  heap: delivery: 120020 live tuples, 240040 dead tuples (64.22% of the table), 82 MB; outbox: 12005 live tuples, 12002 dead tuples (46.1% of the table), 2 MB;
+  index (leaf pages, average leaf density): delivery_endpoint_id_event_id_lane_key=1880,53.39% delivery_endpoint_seq=1564,53.14% delivery_leased=1012,52.81% delivery_pending=1465,52.74% delivery_pkey=807,89.79% outbox_event_id_key=77,53.83% outbox_pkey=34,88.9% outbox_txid=34,88.5%
+  lock waits logged (waits longer than 50 ms): 0
