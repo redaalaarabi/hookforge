@@ -89,14 +89,14 @@ How the measurements differ from the plan in SPEC.md, and what they do not show:
 - Dead tuple counts are PostgreSQL's estimates from `pg_stat_user_tables`. The two phases of the open-transaction test ran as separate processes.
 
 <!-- results:start -->
-All result files were measured at commit `none`.
+All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb6a`.
 
 ### Against the SPEC.md criteria
 
 | Test | Outcome | What the runs show |
 |---|---|---|
 | Kill the dispatcher process 100 times | Not run | No result file. |
-| Crash between commit and relay | Not run | No result file. |
+| Crash between commit and relay | Met | Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
 | Drop the final N events | Not run | No result file. |
 | Receiver returns 200 and discards 1% | Not run | No result file. |
 | Transactions commit out of order | Not run | No result file. |
@@ -113,7 +113,21 @@ Not run. No result file.
 
 #### Crash between commit and relay
 
-Not run. No result file.
+Source: `results/commit-relay-crash-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: rounds = 30; events_committed_per_round = 500; endpoints = 4; relay_batch = 5; kill_signal = SIGKILL (Process.destroyForcibly); relay_killed_after_ms = 0 to 400 after it is ready
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| events_committed | 15000 | 15000 | 15000 | 15000 | 15000 to 15000 |
+| publisher_processes_killed | 30 | 30 | 30 | 30 | 30 to 30 |
+| rounds_where_all_new_events_were_unrelayed_after_the_commit_crash | 30 | 30 | 30 | 30 | 30 to 30 |
+| relay_processes_killed | 30 | 30 | 30 | 30 | 30 to 30 |
+| relay_kills_with_outbox_rows_left | 30 | 30 | 30 | 30 | 30 to 30 |
+| deliveries_expected | 60000 | 60000 | 60000 | 60000 | 60000 to 60000 |
+| delivery_rows | 60000 | 60000 | 60000 | 60000 | 60000 to 60000 |
+| deliveries_never_received | 0 | 0 | 0 | 0 | 0 to 0 |
+| endpoints_with_a_sequence_gap_or_repeat | 0 | 0 | 0 | 0 | 0 to 0 |
 
 #### Drop the final N events
 
