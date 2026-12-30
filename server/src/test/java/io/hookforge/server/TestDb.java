@@ -37,6 +37,20 @@ final class TestDb {
     }
   }
 
+  /** A fresh empty database on the same server, for the receiver side of a test. */
+  static synchronized DataSource freshDatabase(String name) {
+    try {
+      DataSource admin = pg.getPostgresDatabase();
+      try (Connection c = admin.getConnection(); Statement st = c.createStatement()) {
+        st.execute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+        st.execute("CREATE DATABASE " + name);
+      }
+      return pg.getDatabase("postgres", name);
+    } catch (java.sql.SQLException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   static String version(TestDb db) {
     return db.jdbc.sql("SHOW server_version").query(String.class).single();
   }

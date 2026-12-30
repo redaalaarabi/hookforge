@@ -42,7 +42,7 @@ class DispatcherTest {
       var r = rx.requests.get(0);
       assertThat(r.signatureValid()).isTrue();
       assertThat(r.webhookId()).isEqualTo("evt_0");
-      assertThat(r.body()).isEqualTo("{\"id\":\"evt_0\"}");
+      assertThat(r.body()).isEqualTo("{\"type\":\"t\",\"event_id\":\"evt_0\",\"lane\":\"live\",\"seq\":1,\"entity_id\":\"ent0\",\"entity_version\":1,\"data\":{\"id\":\"evt_0\"}}");
       assertThat(status("evt_0")).isEqualTo("done");
     }
   }

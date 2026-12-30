@@ -1,5 +1,7 @@
 package io.hookforge.server;
 
+import java.util.List;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -12,9 +14,17 @@ public final class Relay {
   private final JdbcClient jdbc;
   private final TransactionTemplate tx;
 
+  private final Consumer<String> faultPoint;
+
   public Relay(JdbcClient jdbc, TransactionTemplate tx) {
+    this(jdbc, tx, p -> {});
+  }
+
+  /** faultPoint is called with "after-fanout" after each delivery row; tests throw from it to force a rollback. */
+  public Relay(JdbcClient jdbc, TransactionTemplate tx, Consumer<String> faultPoint) {
     this.jdbc = jdbc;
     this.tx = tx;
+    this.faultPoint = faultPoint;
   }
 
   /** Returns the number of outbox rows fanned out. */
@@ -25,13 +35,25 @@ public final class Relay {
           .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getString(6)})
           .list();
       for (Object[] r : rows) {
-        jdbc.sql("""
-            INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload)
-            SELECT ?, e.id, ?, ?, ?, ? FROM endpoint e
-            WHERE cardinality(e.event_types) = 0 OR ? = ANY (e.event_types)
-            """)
-            .params(r[1], r[2], r[3], r[4], r[5], r[2])
-            .update();
+        String eventId = (String) r[1], type = (String) r[2], entityId = (String) r[3], data = (String) r[5];
+        long version = (Long) r[4];
+        // Filter first, then number: endpoints that do not subscribe never see a gap.
+        // Endpoints are visited in id order so concurrent relays lock counter rows in the same order.
+        List<String> targets = jdbc.sql("SELECT id FROM endpoint WHERE cardinality(event_types) = 0 OR ? = ANY (event_types) ORDER BY id")
+            .param(type).query(String.class).list();
+        for (String endpointId : targets) {
+          long seq = jdbc.sql("""
+              INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES (?, 'live', 1)
+              ON CONFLICT (endpoint_id, lane) DO UPDATE SET last_seq = sequence_counter.last_seq + 1
+              RETURNING last_seq
+              """).param(endpointId).query(Long.class).single();
+          String body = Envelope.event(type, eventId, "live", seq, entityId, version, data);
+          jdbc.sql("""
+              INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq)
+              VALUES (?, ?, ?, ?, ?, ?, ?)
+              """).params(eventId, endpointId, type, entityId, version, body, seq).update();
+          faultPoint.accept("after-fanout");
+        }
         jdbc.sql("UPDATE outbox SET processed_at = now() WHERE id = ?").param(r[0]).update();
       }
       return rows.size();
