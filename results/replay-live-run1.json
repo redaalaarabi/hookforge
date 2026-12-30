@@ -1,0 +1,50 @@
+{
+  "scenario" : "replay-live",
+  "run" : 1,
+  "commit" : "473fef6fb711c82264f955546414b2727c06fb6a",
+  "finished_at" : "2026-12-30T10:07:23.022503273Z",
+  "hardware" : {
+    "cpus_visible_to_jvm" : 8,
+    "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
+    "memory_total" : "32317648 kB",
+    "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
+    "java" : "Amazon.com Inc. 25.0.5.1",
+    "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
+    "container_limits" : "none: Docker is not available in the benchmark environment, so no fixed CPU or memory limits were applied"
+  },
+  "params" : {
+    "seeded_events" : 10000,
+    "entities" : 500,
+    "live_events_per_second" : 100,
+    "baseline_seconds" : 30,
+    "seconds_with_replay_running" : 40,
+    "replay_rate_limit_per_second" : 500,
+    "seed_phase_discard_percent" : 10
+  },
+  "metrics" : {
+    "replay_queued" : 10000,
+    "live_without_replay" : {
+      "count" : 2999,
+      "p50_ms" : 6.97,
+      "p95_ms" : 10.21,
+      "p99_ms" : 11.67,
+      "max_ms" : 15.68
+    },
+    "live_during_replay" : {
+      "count" : 3999,
+      "p50_ms" : 10.09,
+      "p95_ms" : 31.75,
+      "p99_ms" : 36.83,
+      "max_ms" : 67.68
+    },
+    "live_p99_change_ms" : 25.16,
+    "seconds_until_all_replays_delivered" : 20.09,
+    "receiver_outcomes_after_seed" : {
+      "STALE" : 1023,
+      "DUPLICATE" : 8975,
+      "PROCESSED" : 7004
+    },
+    "stale_overwrites" : 0,
+    "entities_whose_final_version_differs_from_newest_published" : 0
+  }
+}
