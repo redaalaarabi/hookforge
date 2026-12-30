@@ -95,7 +95,7 @@ All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb
 
 | Test | Outcome | What the runs show |
 |---|---|---|
-| Kill the dispatcher process 100 times | Not run | No result file. |
+| Kill the dispatcher process 100 times | Met | Events never received: 0. Duplicate rate: 2.29 to 2.75 percent. Kills that left deliveries in flight: 37 to 48 of 100. |
 | Crash between commit and relay | Met | Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
 | Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 935.76 to 970.99 ms with a 1 s checkpoint interval. |
@@ -109,7 +109,21 @@ All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb
 
 #### Kill the dispatcher process 100 times
 
-Not run. No result file.
+Source: `results/process-kill-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: events = 10000; kills = 100; kill_signal = SIGKILL (Process.destroyForcibly); receiver_delay_ms = 20; lease_seconds = 3
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| processes_killed | 100 | 100 | 100 | 100 | 100 to 100 |
+| kills_that_left_deliveries_in_flight | 38 | 37 | 48 | 38 | 37 to 48 |
+| deliveries_done_when_kills_ended | 8532 | 8337 | 5152 | 8337 | 5152 to 8532 |
+| deliveries_done_at_end | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| events_never_received | 0 | 0 | 0 | 0 | 0 to 0 |
+| requests_received | 10275 | 10256 | 10229 | 10256 | 10229 to 10275 |
+| unique_events_received | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| duplicate_requests | 275 | 256 | 229 | 256 | 229 to 275 |
+| duplicate_rate_percent | 2.75 | 2.56 | 2.29 | 2.56 | 2.29 to 2.75 |
 
 #### Crash between commit and relay
 
