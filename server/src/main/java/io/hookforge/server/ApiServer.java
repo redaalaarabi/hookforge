@@ -23,8 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public final class ApiServer implements AutoCloseable {
   private final JdbcClient jdbc;
-  private static final long MAX_REPLAY_RANGE = 10_000;
-  private static final int MAX_RANGES = 100;
+  private static final long MAX_REPLAY_RANGE = io.hookforge.receiver.Range.MAX_SEQUENCES_PER_REQUEST;
+  private static final int MAX_RANGES = io.hookforge.receiver.Range.MAX_RANGES_PER_REQUEST;
   private final Replay replay;
   private final Dashboard dashboard;
   private final String adminToken;

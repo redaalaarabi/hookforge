@@ -26,8 +26,13 @@ public final class HttpRedelivery implements Redelivery {
     this.secret = secret;
   }
 
+  /** Sends as many requests as needed to stay within the sender's per-request limits. Stops at the first failure. */
   @Override
   public void request(String lane, List<Range> ranges) throws Exception {
+    for (List<Range> batch : Range.batches(ranges)) send(lane, batch);
+  }
+
+  private void send(String lane, List<Range> ranges) throws Exception {
     var json = JsonMapper.builder().build();
     ObjectNode n = json.createObjectNode();
     n.put("lane", lane);

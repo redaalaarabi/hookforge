@@ -29,6 +29,31 @@ export interface Store<Tx> {
 
 export type Outcome = "processed" | "duplicate" | "stale" | "checkpoint" | "bad_signature" | "bad_message";
 
+const MAX_RANGES_PER_REQUEST = 100;
+const MAX_SEQUENCES_PER_REQUEST = 10_000;
+
+function batches(ranges: Range[]): Range[][] {
+  const out: Range[][] = [];
+  let batch: Range[] = [];
+  let size = 0;
+  for (const [start, end] of ranges) {
+    let from = start;
+    while (from <= end) {
+      if (batch.length === MAX_RANGES_PER_REQUEST || size === MAX_SEQUENCES_PER_REQUEST) {
+        out.push(batch);
+        batch = [];
+        size = 0;
+      }
+      const to = Math.min(end, from + (MAX_SEQUENCES_PER_REQUEST - size) - 1);
+      batch.push([from, to]);
+      size += to - from + 1;
+      from = to + 1;
+    }
+  }
+  if (batch.length > 0) out.push(batch);
+  return out;
+}
+
 export class Receiver<Tx> {
   private store: Store<Tx>;
   private secrets: string[];
@@ -82,10 +107,13 @@ export class Receiver<Tx> {
     return out;
   }
 
-  /** Requests redelivery of everything missing; returns the ranges requested. */
+  /**
+   * Requests redelivery of everything missing; returns the ranges requested. request is called once per batch,
+   * each batch within the sender's limits for one redeliver request.
+   */
   async repair(lane: string, request: (lane: string, ranges: Range[]) => Promise<void>): Promise<Range[]> {
     const m = await this.missing(lane);
-    if (m.length > 0) await request(lane, m);
+    for (const batch of batches(m)) await request(lane, batch);
     return m;
   }
 }
