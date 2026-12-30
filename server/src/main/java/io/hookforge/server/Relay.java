@@ -29,6 +29,8 @@ public final class Relay {
 
   /** Returns the number of outbox rows fanned out. */
   public int runOnce(int batch) {
+    // Idle polls must not take row locks.
+    if (jdbc.sql("SELECT 1 FROM outbox WHERE processed_at IS NULL LIMIT 1").query(Integer.class).optional().isEmpty()) return 0;
     Integer n = tx.execute(status -> {
       // Lock every endpoint's counter row in id order before doing anything else. Locking them one event at a
       // time, in whatever order events need them, lets two relays wait on each other and deadlock.
