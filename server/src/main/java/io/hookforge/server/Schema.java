@@ -11,7 +11,7 @@ import javax.sql.DataSource;
 
 /** Applies db/V*.sql files in order. Each file runs once and is recorded in schema_version. */
 public final class Schema {
-  static final List<String> FILES = List.of("V1__outbox.sql", "V2__sequences.sql", "V3__isolation.sql");
+  static final List<String> FILES = List.of("V1__outbox.sql", "V2__sequences.sql", "V3__isolation.sql", "V4__orders.sql");
 
   private Schema() {}
 

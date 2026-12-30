@@ -10,11 +10,11 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** One embedded PostgreSQL per test JVM; reset() gives each test an empty, migrated schema. */
-final class TestDb {
+public final class TestDb {
   private static EmbeddedPostgres pg;
-  final DataSource ds;
-  final JdbcClient jdbc;
-  final TransactionTemplate tx;
+  public final DataSource ds;
+  public final JdbcClient jdbc;
+  public final TransactionTemplate tx;
 
   private TestDb(DataSource ds) {
     this.ds = ds;
@@ -22,7 +22,7 @@ final class TestDb {
     this.tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
   }
 
-  static synchronized TestDb reset() {
+  public static synchronized TestDb reset() {
     try {
       if (pg == null) pg = EmbeddedPostgres.builder().start();
       DataSource ds = pg.getPostgresDatabase();

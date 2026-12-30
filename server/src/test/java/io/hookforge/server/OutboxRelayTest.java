@@ -15,7 +15,7 @@ class OutboxRelayTest {
   @BeforeEach
   void setUp() {
     db = TestDb.reset();
-    db.jdbc.sql("CREATE TABLE orders (id text PRIMARY KEY, total int)").update();
+    db.jdbc.sql("CREATE TABLE biz_orders (id text PRIMARY KEY, total int)").update();
   }
 
   @Test
@@ -30,11 +30,11 @@ class OutboxRelayTest {
   @Test
   void rollbackDropsBothBusinessChangeAndEvent() {
     assertThatThrownBy(() -> db.tx.executeWithoutResult(s -> {
-      db.jdbc.sql("INSERT INTO orders VALUES ('o1', 10)").update();
+      db.jdbc.sql("INSERT INTO biz_orders VALUES ('o1', 10)").update();
       Outbox.append(db.jdbc, ev("evt_1", "order.created", "o1", 1));
       throw new IllegalStateException("boom");
     })).isInstanceOf(IllegalStateException.class);
-    assertThat(db.jdbc.sql("SELECT count(*) FROM orders").query(Long.class).single()).isZero();
+    assertThat(db.jdbc.sql("SELECT count(*) FROM biz_orders").query(Long.class).single()).isZero();
     assertThat(db.jdbc.sql("SELECT count(*) FROM outbox").query(Long.class).single()).isZero();
   }
 
@@ -42,15 +42,15 @@ class OutboxRelayTest {
   void commitStoresBothAndRelayFansOutOnlyToSubscribedEndpoints() {
     var endpoints = new Endpoints(db.jdbc);
     endpoints.create("all", "http://localhost:1/a");
-    endpoints.create("orders-only", "http://localhost:1/b", "order.created");
+    endpoints.create("biz_orders-only", "http://localhost:1/b", "order.created");
     endpoints.create("refunds-only", "http://localhost:1/c", "refund.created");
     db.tx.executeWithoutResult(s -> {
-      db.jdbc.sql("INSERT INTO orders VALUES ('o1', 10)").update();
+      db.jdbc.sql("INSERT INTO biz_orders VALUES ('o1', 10)").update();
       Outbox.append(db.jdbc, ev("evt_1", "order.created", "o1", 1));
     });
     assertThat(new Relay(db.jdbc, db.tx).runOnce(10)).isEqualTo(1);
     assertThat(db.jdbc.sql("SELECT endpoint_id FROM delivery ORDER BY endpoint_id").query(String.class).list())
-        .containsExactly("all", "orders-only");
+        .containsExactly("all", "biz_orders-only");
     assertThat(new Relay(db.jdbc, db.tx).runOnce(10)).isZero();
   }
 
