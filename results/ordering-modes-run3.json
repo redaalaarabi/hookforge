@@ -1,0 +1,48 @@
+{
+  "scenario" : "ordering-modes",
+  "run" : 3,
+  "commit" : "473fef6fb711c82264f955546414b2727c06fb6a",
+  "finished_at" : "2026-12-30T10:05:52.302029279Z",
+  "hardware" : {
+    "cpus_visible_to_jvm" : 8,
+    "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
+    "memory_total" : "32317648 kB",
+    "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
+    "java" : "Amazon.com Inc. 25.0.5.1",
+    "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
+    "container_limits" : "none: Docker is not available in the benchmark environment, so no fixed CPU or memory limits were applied"
+  },
+  "params" : {
+    "endpoints" : 4,
+    "events" : 5000,
+    "deliveries" : 20000,
+    "entities" : 500,
+    "receiver_delay_ms" : 2,
+    "max_concurrency_per_endpoint" : 8,
+    "method" : "all events are committed and fanned out first, then the dispatcher drains the backlog; latency is time from drain start to a successful attempt",
+    "warm_up" : "one unordered pass, discarded"
+  },
+  "metrics" : {
+    "none" : {
+      "deliveries_done" : 20000,
+      "seconds" : 8.42,
+      "deliveries_per_second" : 2375.9,
+      "p99_ms" : 8252.16,
+      "p50_ms" : 4926.34
+    },
+    "entity" : {
+      "deliveries_done" : 20000,
+      "seconds" : 12.09,
+      "deliveries_per_second" : 1653.82,
+      "p99_ms" : 11950.75,
+      "p50_ms" : 7514.08
+    },
+    "endpoint" : {
+      "deliveries_done" : 20000,
+      "seconds" : 51.59,
+      "deliveries_per_second" : 387.66,
+      "p99_ms" : 50941.84,
+      "p50_ms" : 34074.03
+    }
+  }
+}
