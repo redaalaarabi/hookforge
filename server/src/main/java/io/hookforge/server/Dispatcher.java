@@ -190,19 +190,17 @@ public final class Dispatcher {
         int limit = Math.min(slots - out.size(), config.batch());
         if (lane.equals("replay") && limit > 0) limit = replayBucket.take(limit);
         if (limit <= 0) continue;
+        // The candidate ids are computed once (ARRAY subquery), then leased. No join, so the cost of a claim does
+        // not depend on the planner's row estimates, which lag badly right after a large replay is queued.
+        // Claimers of one endpoint are serialized by the endpoint row lock; the outer conditions recheck each row.
         var rows = jdbc.sql("""
             UPDATE delivery d SET locked_until = now() + make_interval(secs => :lease)
-            FROM (SELECT x.id FROM delivery x
-                  WHERE x.endpoint_id = :ep AND x.lane = :lane AND x.status = 'ready' AND x.next_attempt_at <= now()
-                    AND (x.locked_until IS NULL OR x.locked_until < now())
-                    AND (:ordering = 'none' OR x.entity_id <> ALL (:busy))
-            """ + orderingClause(e[4].toString(), lane) + """
-                  ORDER BY x.seq LIMIT :n FOR UPDATE SKIP LOCKED) c
-            WHERE d.id = c.id
+            WHERE d.id = ANY (ARRAY(""" + candidates(e[4].toString(), lane) + """
+              )) AND d.status = 'ready' AND (d.locked_until IS NULL OR d.locked_until < now())
             RETURNING d.id, d.event_id, d.payload, d.attempts, d.lane, d.entity_id
             """)
             .param("lease", config.lease().toMillis() / 1000.0).param("ep", endpointId).param("lane", lane)
-            .param("n", limit).param("ordering", e[4]).param("busy", busy.toArray(String[]::new))
+            .param("n", limit).param("busy", busy.toArray(String[]::new))
             .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5), rs.getString(6)}).list();
         for (Object[] r : rows) busy.add((String) r[5]);
         for (Object[] r : rows) out.add(new Claimed((Long) r[0], (String) r[1], endpointId, (String) e[0], (String) r[2], (Integer) r[3], (String) r[4], secrets));
@@ -212,28 +210,24 @@ public final class Dispatcher {
   }
 
   /**
-   * Extra claim condition for the ordering mode. The caller separately excludes entities with a request in flight.
-   * Replay-lane deliveries do not wait for pending live or retry deliveries; among themselves they go one per entity
-   * in sequence order. Endpoint mode names the single lowest pending sequence, which PostgreSQL finds with one index
-   * probe. Entity mode rejects a candidate when an earlier one for the same entity is pending: a probe per candidate.
+   * SQL selecting the ids this lane may claim now, lowest sequence first. Ordering "none": any due delivery.
+   * Otherwise a delivery must be first in its queue and its entity must have no request in flight. Live and retry
+   * deliveries form one queue per entity ("entity") or per endpoint ("endpoint"). Replayed deliveries do not wait
+   * for that queue; among themselves they form one queue per entity.
    */
-  static String orderingClause(String ordering, String lane) {
-    if (ordering.equals("none")) return "";
-    if (lane.equals("replay")) {
-      return """
-           AND NOT EXISTS (SELECT 1 FROM delivery p
-                           WHERE p.endpoint_id = x.endpoint_id AND p.status = 'ready' AND p.lane = 'replay'
-                             AND p.entity_id = x.entity_id AND p.seq < x.seq)
-          """;
+  static String candidates(String ordering, String lane) {
+    String due = " h.lane = :lane AND h.next_attempt_at <= now() AND (h.locked_until IS NULL OR h.locked_until < now()) ";
+    String ready = " FROM delivery WHERE endpoint_id = :ep AND status = 'ready' ";
+    if (ordering.equals("none")) {
+      return "SELECT h.id FROM delivery h WHERE h.endpoint_id = :ep AND h.status = 'ready' AND" + due + "ORDER BY h.seq LIMIT :n";
     }
-    if (ordering.equals("endpoint")) {
-      return " AND x.seq = (SELECT min(m.seq) FROM delivery m WHERE m.endpoint_id = :ep AND m.status = 'ready' AND m.lane <> 'replay') ";
+    String free = "AND h.entity_id <> ALL (:busy) ";
+    if (ordering.equals("endpoint") && !lane.equals("replay")) {
+      return "SELECT h.id FROM (SELECT *" + ready + "AND lane <> 'replay' ORDER BY seq LIMIT 1) h WHERE" + due + free + "LIMIT :n";
     }
-    return """
-         AND NOT EXISTS (SELECT 1 FROM delivery p
-                         WHERE p.endpoint_id = x.endpoint_id AND p.status = 'ready' AND p.lane <> 'replay'
-                           AND p.entity_id = x.entity_id AND p.seq < x.seq)
-        """;
+    String queue = lane.equals("replay") ? "AND lane = 'replay' " : "AND lane <> 'replay' ";
+    return "SELECT h.id FROM (SELECT DISTINCT ON (entity_id) *" + ready + queue + "ORDER BY entity_id, seq) h WHERE" + due + free
+        + "ORDER BY h.seq LIMIT :n";
   }
 
   private int send(Claimed c) throws Exception {
