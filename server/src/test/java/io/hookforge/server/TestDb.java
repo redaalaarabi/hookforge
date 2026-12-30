@@ -51,6 +51,10 @@ public final class TestDb {
     }
   }
 
+  public static synchronized String jdbcUrl() {
+    return pg.getJdbcUrl("postgres", "postgres");
+  }
+
   static String version(TestDb db) {
     return db.jdbc.sql("SHOW server_version").query(String.class).single();
   }

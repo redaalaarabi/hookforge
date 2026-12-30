@@ -23,15 +23,22 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public final class ApiServer implements AutoCloseable {
   private final JdbcClient jdbc;
+  private static final long MAX_REPLAY_RANGE = 10_000;
   private final Replay replay;
+  private final Dashboard dashboard;
+  private final String adminToken;
   private final HttpServer server;
 
-  public ApiServer(JdbcClient jdbc, Replay replay, int port) throws IOException {
+  /** adminToken protects /api/admin/*; if null or blank those routes answer 404. */
+  public ApiServer(JdbcClient jdbc, Replay replay, int port, String adminToken) throws IOException {
     this.jdbc = jdbc;
     this.replay = replay;
+    this.dashboard = new Dashboard(jdbc);
+    this.adminToken = adminToken == null || adminToken.isBlank() ? null : adminToken;
     this.server = HttpServer.create(new InetSocketAddress(port), 0);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.createContext("/api/endpoints/", this::route);
+    server.createContext("/api/admin/", this::admin);
     server.start();
   }
 
@@ -66,6 +73,50 @@ public final class ApiServer implements AutoCloseable {
       var arr = out.putArray("seqs");
       seqs.forEach(arr::add);
       reply(ex, 200, Envelope.JSON.writeValueAsString(out));
+    } catch (RuntimeException e) {
+      reply(ex, 400, "{\"error\":\"bad request\"}");
+    }
+  }
+
+  private void admin(HttpExchange ex) throws IOException {
+    try {
+      if (adminToken == null) {
+        reply(ex, 404, "{\"error\":\"not found\"}");
+        return;
+      }
+      String auth = ex.getRequestHeaders().getFirst("authorization");
+      byte[] given = (auth == null ? "" : auth).getBytes(StandardCharsets.UTF_8);
+      if (!java.security.MessageDigest.isEqual(given, ("Bearer " + adminToken).getBytes(StandardCharsets.UTF_8))) {
+        reply(ex, 401, "{\"error\":\"unauthorized\"}");
+        return;
+      }
+      String[] parts = ex.getRequestURI().getPath().split("/");
+      String method = ex.getRequestMethod();
+      // ["", "api", "admin", "endpoints"] or [... , id, "timeline" | "dead-letters" | "replay"]
+      if (parts.length == 4 && parts[3].equals("endpoints") && method.equals("GET")) {
+        reply(ex, 200, Envelope.JSON.writeValueAsString(dashboard.endpoints()));
+      } else if (parts.length == 6 && parts[3].equals("endpoints") && parts[5].equals("timeline") && method.equals("GET")) {
+        reply(ex, 200, Envelope.JSON.writeValueAsString(dashboard.timeline(parts[4])));
+      } else if (parts.length == 6 && parts[3].equals("endpoints") && parts[5].equals("dead-letters") && method.equals("GET")) {
+        reply(ex, 200, Envelope.JSON.writeValueAsString(dashboard.deadLetters(parts[4])));
+      } else if (parts.length == 6 && parts[3].equals("endpoints") && parts[5].equals("replay") && method.equals("POST")) {
+        JsonNode req = Envelope.parse(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        long from = req.path("from").asLong(), to = req.path("to").asLong();
+        if (from < 1 || to < from || to - from >= MAX_REPLAY_RANGE) {
+          reply(ex, 400, "{\"error\":\"range must satisfy 1 <= from <= to and span at most " + MAX_REPLAY_RANGE + " sequences\"}");
+          return;
+        }
+        boolean dryRun = req.path("dry_run").asBoolean(true);
+        List<Long> seqs = dryRun ? replay.preview(parts[4], from, to) : replay.redeliver(parts[4], from, to);
+        ObjectNode out = Envelope.JSON.createObjectNode();
+        out.put("dry_run", dryRun);
+        out.put("count", seqs.size());
+        var arr = out.putArray("seqs");
+        seqs.stream().limit(100).forEach(arr::add);
+        reply(ex, 200, Envelope.JSON.writeValueAsString(out));
+      } else {
+        reply(ex, 404, "{\"error\":\"not found\"}");
+      }
     } catch (RuntimeException e) {
       reply(ex, 400, "{\"error\":\"bad request\"}");
     }

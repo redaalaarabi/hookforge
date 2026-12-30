@@ -52,7 +52,7 @@ class GapRepairTest {
       }
     };
     db.jdbc.sql("UPDATE endpoint SET url = ?").param(http.url()).update();
-    api = new ApiServer(db.jdbc, new Replay(db.jdbc), 0);
+    api = new ApiServer(db.jdbc, new Replay(db.jdbc), 0, null);
   }
 
   @AfterEach
