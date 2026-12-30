@@ -68,3 +68,19 @@ test("an older entity version arriving late is recorded but not applied", async 
   await send(r, JSON.stringify({ type: "hookforge.checkpoint", lane: "live", highest_assigned: 2, pending: [] }));
   assert.deepEqual(await r.missing("live"), []);
 });
+
+test("repair splits requests to the sender's limits of 100 ranges and 10,000 sequences", async () => {
+  const r = new Receiver(new MemoryStore(), [SECRET]);
+  // Receive every even sequence up to 300 (150 gaps), then assign 11,000 more that never arrive.
+  for (let s = 2; s <= 300; s += 2) await send(r, msg(s));
+  await send(r, JSON.stringify({ type: "hookforge.checkpoint", lane: "live", highest_assigned: 11300, pending: [] }));
+  const calls: [number, number][][] = [];
+  const asked = await r.repair("live", async (_l, ranges) => void calls.push(ranges));
+  const size = (rs: [number, number][]) => rs.reduce((n, [a, b]) => n + b - a + 1, 0);
+  for (const c of calls) {
+    assert.ok(c.length <= 100, `${c.length} ranges in one request`);
+    assert.ok(size(c) <= 10_000, `${size(c)} sequences in one request`);
+  }
+  assert.equal(size(calls.flat()), size(asked));
+  assert.equal(size(asked), 150 + 11_000);
+});

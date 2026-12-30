@@ -184,6 +184,26 @@ class ReviewTest {
     }
   }
 
+  /** The server limits one request to 100 ranges and 10,000 sequences, so the Java client has to split. */
+  @Test
+  void javaClientRepairsMoreGapsThanOneRequestMayCarry() throws Exception {
+    var db = TestDb.reset();
+    String secret = new Endpoints(db.jdbc).create("e", "http://127.0.0.1:1/");
+    // 12,000 finished deliveries, inserted directly to keep the test fast.
+    db.jdbc.sql("""
+        INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq, status)
+        SELECT 'e' || g, 'e', 't', 'x', g, '{}', g, 'done' FROM generate_series(1, 12000) g
+        """).update();
+    try (var api = new ApiServer(db.jdbc, new Replay(db.jdbc), 0, null)) {
+      var client = new io.hookforge.receiver.HttpRedelivery("http://127.0.0.1:" + api.port(), "e", secret);
+      List<io.hookforge.receiver.Range> ranges = new ArrayList<>();
+      for (long i = 0; i < 150; i++) ranges.add(new io.hookforge.receiver.Range(2 * i + 1, 2 * i + 1)); // 150 separate gaps
+      ranges.add(new io.hookforge.receiver.Range(1001, 12000)); // one gap of 11,000
+      client.request("live", ranges);
+    }
+    assertThat(db.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'ready'").query(Long.class).single()).isEqualTo(150 + 11000);
+  }
+
   /** A signature made for one event must not verify with another event's id or a changed timestamp. */
   @Test
   void signatureBindsIdTimestampAndBody() {
