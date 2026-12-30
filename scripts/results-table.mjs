@@ -12,6 +12,8 @@ const END = "<!-- results:end -->";
 
 const titles = {
   "process-kill": "Kill the dispatcher process 100 times",
+  "commit-relay-crash": "Crash between commit and relay",
+  "drop-final-n": "Drop the final N events",
   "detection-time": "Receiver returns 200 and discards 1%",
   "out-of-order-commit": "Transactions commit out of order",
   "hung-endpoint": "One of 200 endpoints hangs",
@@ -37,18 +39,87 @@ function median(xs) {
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
+const range = (runs, pick) => {
+  const v = runs.map(pick);
+  const lo = Math.min(...v), hi = Math.max(...v);
+  return lo === hi ? fmt(lo) : `${fmt(lo)} to ${fmt(hi)}`;
+};
+const verdict = (ok) => (ok ? "Met" : "**Not met**");
+
+/** One row per SPEC.md test: [verdict, what the runs show]. Every number is computed from the result files. */
+const summaries = {
+  "process-kill": (r) => [
+    verdict(r.every((x) => x.metrics.events_never_received === 0 && x.metrics.processes_killed === 100)),
+    `Events never received: ${range(r, (x) => x.metrics.events_never_received)}. Duplicate rate: ${range(r, (x) => x.metrics.duplicate_rate_percent)} percent. Kills that left deliveries in flight: ${range(r, (x) => x.metrics.kills_that_left_deliveries_in_flight)} of 100.`,
+  ],
+  "commit-relay-crash": (r) => [
+    verdict(r.every((x) => x.metrics.deliveries_never_received === 0 && x.metrics.endpoints_with_a_sequence_gap_or_repeat === 0)),
+    `Deliveries never received: ${range(r, (x) => x.metrics.deliveries_never_received)} of ${range(r, (x) => x.metrics.deliveries_expected)}. Endpoints with a sequence gap or repeat: ${range(r, (x) => x.metrics.endpoints_with_a_sequence_gap_or_repeat)}.`,
+  ],
+  "detection-time": (r) => [
+    verdict(r.every((x) => x.metrics.all_repaired && x.metrics.discards_detected === x.metrics.events_discarded_silently)),
+    `Discards detected: ${r.map((x) => `${x.metrics.discards_detected} of ${x.metrics.events_discarded_silently}`).join(", ")}. Detection p95: ${range(r, (x) => x.metrics.detection_p95_ms)} ms with a ${r[0].params.checkpoint_interval_seconds} s checkpoint interval.`,
+  ],
+  "drop-final-n": (r) => {
+    const cases = r.flatMap((x) => Object.values(x.metrics));
+    return [
+      verdict(cases.every((c) => c.discarded_events_reported_missing_after_one_checkpoint === c.events_discarded && c.false_positives === 0 && c.missing_after_repair === 0)),
+      `For N = ${r[0].params.final_events_discarded}: one checkpoint reported every discarded event in ${cases.filter((c) => c.discarded_events_reported_missing_after_one_checkpoint === c.events_discarded).length} of ${cases.length} cases, with ${cases.reduce((n, c) => n + c.false_positives, 0)} false positives.`,
+    ];
+  },
+  "out-of-order-commit": (r) => [
+    verdict(r.every((x) => x.metrics.relay_lost === 0 && x.metrics.cursor_reader_lost > 0)),
+    `A reader polling by \`id > last_seen\` lost ${range(r, (x) => x.metrics.cursor_reader_lost)} of ${range(r, (x) => x.metrics.events_committed)} events. The relay lost ${range(r, (x) => x.metrics.relay_lost)}.`,
+  ],
+  "hung-endpoint": (r) => [
+    verdict(r.every((x) => x.metrics.healthy_p99_ratio_hung_over_baseline <= 2)),
+    `Healthy p99 with the hung endpoint divided by baseline p99: ${range(r, (x) => x.metrics.healthy_p99_ratio_hung_over_baseline)} (limit 2).`,
+  ],
+  "ordering-modes": (r) => {
+    const med = (k, f) => fmt(median(r.map((x) => x.metrics[k][f])));
+    return [
+      "Measured",
+      `Median deliveries per second: unordered ${med("none", "deliveries_per_second")}, entity FIFO ${med("entity", "deliveries_per_second")}, endpoint FIFO ${med("endpoint", "deliveries_per_second")}. Median p99 (queue time while draining a backlog): ${med("none", "p99_ms")}, ${med("entity", "p99_ms")} and ${med("endpoint", "p99_ms")} ms.`,
+    ];
+  },
+  "long-snapshot": (r) => {
+    const c = (x) => x.metrics.control, o = (x) => x.metrics.with_open_repeatable_read_transaction;
+    const seconds = r[0].params.seconds_per_phase;
+    return [
+      seconds >= 900 ? "Measured" : `Measured for ${seconds} s, SPEC.md asks for 900 s`,
+      `Control, then with the transaction open. \`delivery\` dead tuples: ${range(r, (x) => c(x).table_delivery.dead_tuples)}, then ${range(r, (x) => o(x).table_delivery.dead_tuples)}. \`delivery\` size in bytes: ${range(r, (x) => c(x).table_delivery.total_size_bytes)}, then ${range(r, (x) => o(x).table_delivery.total_size_bytes)}. Claim round p99: ${range(r, (x) => c(x).claim_round_p99_ms)} ms, then ${range(r, (x) => o(x).claim_round_p99_ms)} ms. Delivery p99: ${range(r, (x) => c(x).delivery_latency.p99_ms)} ms, then ${range(r, (x) => o(x).delivery_latency.p99_ms)} ms. Deliveries not done when the run ended: ${range(r, (x) => c(x).deliveries_not_done_at_end)}, then ${range(r, (x) => o(x).deliveries_not_done_at_end)}.`,
+    ];
+  },
+  "replay-live": (r) => [
+    verdict(r.every((x) => x.metrics.stale_overwrites === 0 && x.metrics.entities_whose_final_version_differs_from_newest_published === 0)),
+    `Stale overwrites: ${range(r, (x) => x.metrics.stale_overwrites)}. Live p99 change during replay: ${range(r, (x) => x.metrics.live_p99_change_ms)} ms. All ${range(r, (x) => x.metrics.replay_queued)} replays delivered after ${range(r, (x) => x.metrics.seconds_until_all_replays_delivered)} s.`,
+  ],
+};
+
 function build() {
   const dir = join(root, "results");
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort() : [];
   const byScenario = new Map();
+  const commits = new Set();
   for (const f of files) {
     const r = JSON.parse(readFileSync(join(dir, f), "utf8"));
+    if (!r.commit) throw new Error(`results/${f} does not record a commit`);
+    commits.add(r.commit);
     if (!byScenario.has(r.scenario)) byScenario.set(r.scenario, []);
     byScenario.get(r.scenario).push(r);
   }
-  const lines = [];
+  if (commits.size > 1) throw new Error(`result files come from different commits: ${[...commits].join(", ")}`);
+  for (const runs of byScenario.values()) runs.sort((a, b) => a.run - b.run);
+
+  const lines = [`All result files were measured at commit \`${[...commits][0] ?? "none"}\`.`, "", "### Against the SPEC.md criteria", "", "| Test | Outcome | What the runs show |", "|---|---|---|"];
   for (const name of Object.keys(titles)) {
-    const runs = (byScenario.get(name) ?? []).sort((a, b) => a.run - b.run);
+    const runs = byScenario.get(name) ?? [];
+    const [outcome, text] = runs.length ? summaries[name](runs) : ["Not run", "No result file."];
+    lines.push(`| ${titles[name]} | ${outcome} | ${text} |`);
+  }
+  lines.push("", "### All measurements", "");
+  for (const name of Object.keys(titles)) {
+    const runs = byScenario.get(name) ?? [];
     lines.push(`#### ${titles[name]}`, "");
     if (runs.length === 0) {
       lines.push("Not run. No result file.", "");

@@ -34,11 +34,13 @@ import javax.sql.DataSource;
 public final class Bench {
   private Bench() {}
 
-  static final List<String> SCENARIOS = List.of("process-kill", "detection-time", "out-of-order-commit", "hung-endpoint", "ordering-modes", "long-snapshot", "replay-live");
+  static final List<String> SCENARIOS = List.of("process-kill", "commit-relay-crash", "drop-final-n", "detection-time", "out-of-order-commit", "hung-endpoint", "ordering-modes", "long-snapshot", "replay-live");
 
   public static void main(String[] args) throws Exception {
     String scenario = args[0];
     int run = Integer.parseInt(args[1]);
+    String commit = System.getProperty("bench.commit");
+    if (commit == null || commit.isBlank()) throw new IllegalStateException("bench.commit is not set; run through scripts/bench.sh");
     Map<String, Object> params = new LinkedHashMap<>();
     Map<String, Object> metrics;
     try (BenchKit kit = new BenchKit(40)) {
@@ -46,6 +48,8 @@ public final class Bench {
       kit.close();
       metrics = switch (scenario) {
         case "process-kill" -> processKill(params, run);
+        case "commit-relay-crash" -> commitRelayCrash(params, run);
+        case "drop-final-n" -> dropFinalN(params, run);
         case "detection-time" -> detectionTime(params, run);
         case "out-of-order-commit" -> outOfOrder(params, run);
         case "hung-endpoint" -> hungEndpoint(params, run);
@@ -57,6 +61,7 @@ public final class Bench {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("scenario", scenario);
       out.put("run", run);
+      out.put("commit", commit);
       out.put("finished_at", Instant.now().toString());
       out.put("hardware", hardware);
       out.put("params", params);
@@ -64,6 +69,17 @@ public final class Bench {
       Path dir = Path.of(System.getProperty("results.dir", "results"));
       Files.createDirectories(dir);
       Path file = dir.resolve(scenario + "-run" + run + ".json");
+      if (System.getProperty("bench.snapshot.phase") != null && scenario.equals("long-snapshot") && Files.exists(file)) {
+        // Keep the phase measured by the previous invocation, provided it was measured on the same code and settings.
+        var previous = BenchKit.JSON.readTree(Files.readString(file));
+        if (previous.path("commit").asString().equals(commit)
+            && previous.path("params").path("seconds_per_phase").asInt() == (Integer) params.get("seconds_per_phase")) {
+          Map<String, Object> merged = new LinkedHashMap<>();
+          previous.path("metrics").propertyNames().forEach(k -> merged.put(k, previous.path("metrics").get(k)));
+          merged.putAll(metrics);
+          out.put("metrics", merged);
+        }
+      }
       Files.writeString(file, BenchKit.JSON.writerWithDefaultPrettyPrinter().writeValueAsString(out) + "\n");
       System.out.println("wrote " + file);
     }
@@ -158,12 +174,17 @@ public final class Bench {
       while (new Relay(kit.jdbc, kit.tx).runOnce(1000) > 0) { /* drain */ }
       Random rnd = new Random(run);
       int killed = 0;
+      int killsWithInFlight = 0;
       for (int k = 0; k < kills; k++) {
+        java.sql.Timestamp started = kit.jdbc.sql("SELECT clock_timestamp()").query(java.sql.Timestamp.class).single();
         Process p = spawn();
         sleep(1200 + rnd.nextInt(1000));
         p.destroyForcibly();
         p.waitFor();
         killed++;
+        // Deliveries claimed by this process (lease ends after its start plus the lease) and never recorded.
+        if (kit.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'ready' AND locked_until > ?::timestamptz + interval '3 seconds'")
+            .param(started).query(Long.class).single() > 0) killsWithInFlight++;
       }
       long doneAfterKills = count(kit, "SELECT count(*) FROM delivery WHERE status = 'done'");
       Process last = spawn();
@@ -176,6 +197,7 @@ public final class Bench {
       for (int i = 0; i < events; i++) if (!rx.byWebhookId.containsKey("evt_" + i)) lost++;
       Map<String, Object> m = new LinkedHashMap<>();
       m.put("processes_killed", killed);
+      m.put("kills_that_left_deliveries_in_flight", killsWithInFlight);
       m.put("deliveries_done_when_kills_ended", doneAfterKills);
       m.put("deliveries_done_at_end", count(kit, "SELECT count(*) FROM delivery WHERE status = 'done'"));
       m.put("events_never_received", lost);
@@ -191,6 +213,155 @@ public final class Bench {
     String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
     return new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), DispatcherProcess.class.getName(), TestDb.jdbcUrl())
         .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+  }
+
+  /**
+   * The application commits events and is killed before any relay has seen them; then a relay process is started
+   * and killed while it works. Repeated for several rounds, then everything is drained.
+   */
+  static Map<String, Object> commitRelayCrash(Map<String, Object> params, int run) throws Exception {
+    int rounds = 30, perRound = 500, endpoints = 4, batch = 5;
+    params.put("rounds", rounds);
+    params.put("events_committed_per_round", perRound);
+    params.put("endpoints", endpoints);
+    params.put("relay_batch", batch);
+    params.put("kill_signal", "SIGKILL (Process.destroyForcibly)");
+    params.put("relay_killed_after_ms", "0 to 400 after it is ready");
+    try (BenchKit kit = new BenchKit(20); var rx = new BenchKit.LoadServer()) {
+      Set<String> received = ConcurrentHashMap.newKeySet();
+      rx.handler = r -> {
+        received.add(r.path() + " " + r.headers().get("webhook-id"));
+        return 200;
+      };
+      for (int i = 0; i < endpoints; i++) new Endpoints(kit.jdbc).create("ep" + i, rx.url("/ep" + i));
+      kit.jdbc.sql("UPDATE endpoint SET max_concurrency = 32").update();
+      kit.jdbc.sql("CREATE TABLE bench_business (id text PRIMARY KEY)").update();
+      Random rnd = new Random(run);
+      int publishersKilled = 0, relaysKilled = 0, relaysKilledWithWorkLeft = 0, roundsWhereCommitWasUnrelayed = 0;
+      for (int round = 0; round < rounds; round++) {
+        long before = count(kit, "SELECT count(*) FROM outbox WHERE processed_at IS NULL");
+        Process publisher = start(PublisherProcess.class, "committed", TestDb.jdbcUrl(), Integer.toString(round), Integer.toString(perRound));
+        publisher.destroyForcibly();
+        publisher.waitFor();
+        publishersKilled++;
+        if (count(kit, "SELECT count(*) FROM outbox WHERE processed_at IS NULL") == before + perRound) roundsWhereCommitWasUnrelayed++;
+        Process relay = start(RelayProcess.class, "ready", TestDb.jdbcUrl(), Integer.toString(batch));
+        sleep(rnd.nextInt(401));
+        relay.destroyForcibly();
+        relay.waitFor();
+        relaysKilled++;
+        if (count(kit, "SELECT count(*) FROM outbox WHERE processed_at IS NULL") > 0) relaysKilledWithWorkLeft++;
+      }
+      while (new Relay(kit.jdbc, kit.tx).runOnce(500) > 0) { /* final drain */ }
+      var dispatcher = new Dispatcher(kit.jdbc, kit.tx, config(Duration.ofSeconds(30), Duration.ofSeconds(10), 100));
+      dispatcher.start(Duration.ofMillis(1));
+      long deadline = System.currentTimeMillis() + 600_000;
+      while (count(kit, "SELECT count(*) FROM delivery WHERE status = 'ready'") > 0 && System.currentTimeMillis() < deadline) sleep(200);
+      dispatcher.stop();
+      long committed = count(kit, "SELECT count(*) FROM bench_business");
+      long lost = 0;
+      for (int i = 0; i < endpoints; i++) {
+        for (int round = 0; round < rounds; round++) {
+          for (int k = 0; k < perRound; k++) if (!received.contains("/ep" + i + " evt_" + round + "_" + k)) lost++;
+        }
+      }
+      Map<String, Object> m = new LinkedHashMap<>();
+      m.put("events_committed", committed);
+      m.put("publisher_processes_killed", publishersKilled);
+      m.put("rounds_where_all_new_events_were_unrelayed_after_the_commit_crash", roundsWhereCommitWasUnrelayed);
+      m.put("relay_processes_killed", relaysKilled);
+      m.put("relay_kills_with_outbox_rows_left", relaysKilledWithWorkLeft);
+      m.put("deliveries_expected", committed * endpoints);
+      m.put("delivery_rows", count(kit, "SELECT count(*) FROM delivery"));
+      m.put("deliveries_never_received", lost);
+      m.put("endpoints_with_a_sequence_gap_or_repeat", count(kit,
+          "SELECT count(*) FROM (SELECT endpoint_id FROM delivery GROUP BY endpoint_id HAVING max(seq) <> count(*) OR count(DISTINCT seq) <> count(*) OR min(seq) <> 1) t"));
+      return m;
+    }
+  }
+
+  /** Starts a helper JVM and returns once it has printed the expected line. */
+  static Process start(Class<?> main, String expect, String... args) throws Exception {
+    List<String> cmd = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp", System.getProperty("java.class.path"), main.getName()));
+    cmd.addAll(List.of(args));
+    Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    var out = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+    String line;
+    while ((line = out.readLine()) != null) {
+      if (line.equals(expect)) return p;
+    }
+    throw new IllegalStateException(main.getSimpleName() + " exited before printing " + expect);
+  }
+
+  /** The receiver acknowledges the last N events with 200 and discards them. Nothing is published afterwards. */
+  static Map<String, Object> dropFinalN(Map<String, Object> params, int run) throws Exception {
+    int events = 1000;
+    int[] sizes = {1, 10, 100};
+    params.put("events_per_case", events);
+    params.put("final_events_discarded", "1, 10 and 100");
+    params.put("events_published_after_the_discarded_ones", 0);
+    Map<String, Object> m = new LinkedHashMap<>();
+    for (int n : sizes) {
+      try (BenchKit kit = new BenchKit(30); var rx = new BenchKit.LoadServer();
+           var api = new ApiServer(kit.jdbc, new Replay(kit.jdbc), 0, null)) {
+        DataSource rxDs = BenchKit.freshPool("rx_final_" + n, 10);
+        String secret = new Endpoints(kit.jdbc).create("e", rx.url("/hook"));
+        var receiver = new Receiver(rxDs, List.of(secret), Duration.ofMinutes(5));
+        receiver.createTables();
+        AtomicBoolean discarding = new AtomicBoolean(true);
+        AtomicInteger applied = new AtomicInteger();
+        AtomicInteger discarded = new AtomicInteger();
+        rx.handler = r -> {
+          try {
+            receiver.handle(r.headers(), r.body(), (c, msg) -> {
+              if (discarding.get() && msg.seq() > events - n) {
+                discarded.incrementAndGet();
+                throw new IllegalStateException("discard");
+              }
+              applied.incrementAndGet();
+            });
+            return 200;
+          } catch (IllegalStateException e) {
+            return 200; // acknowledged, not processed
+          } catch (Exception e) {
+            return 500;
+          }
+        };
+        for (int i = 0; i < events; i++) kit.publish("evt_" + i, "t", "x" + i, 1);
+        var relay = new Relay(kit.jdbc, kit.tx);
+        while (relay.runOnce(500) > 0) { /* drain */ }
+        var dispatcher = new Dispatcher(kit.jdbc, kit.tx, config(Duration.ofSeconds(30), Duration.ofSeconds(10), 100));
+        while (dispatcher.runOnce() > 0) { /* drain */ }
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("events_published", events);
+        s.put("events_discarded", discarded.get());
+        s.put("applied_before_checkpoint", applied.get());
+        s.put("missing_reported_before_checkpoint", size(receiver.missing("live")));
+        long t0 = System.nanoTime();
+        new Checkpoints(kit.jdbc).sendAll();
+        var missing = receiver.missing("live");
+        s.put("checkpoint_send_and_compute_ms", round((System.nanoTime() - t0) / 1e6));
+        long hit = 0, falsePositives = 0;
+        for (var r : missing) {
+          for (long seq = r.from(); seq <= r.to(); seq++) {
+            if (seq > events - n) hit++; else falsePositives++;
+          }
+        }
+        s.put("discarded_events_reported_missing_after_one_checkpoint", hit);
+        s.put("false_positives", falsePositives);
+        discarding.set(false);
+        receiver.repair("live", new HttpRedelivery("http://127.0.0.1:" + api.port(), "e", secret));
+        while (dispatcher.runOnce() > 0) { /* drain */ }
+        s.put("applied_after_repair", applied.get());
+        s.put("missing_after_repair", size(receiver.missing("live")));
+        m.put("final_" + n, s);
+      }
+    }
+    return m;
+  }
+
+  static long size(List<io.hookforge.receiver.Range> ranges) {
+    return ranges.stream().mapToLong(r -> r.to() - r.from() + 1).sum();
   }
 
   /** Receiver acknowledges with 200 and silently discards about 1%. Measures time until the checkpoint reveals each one. */
@@ -349,8 +520,11 @@ public final class Bench {
     params.put("hang_seconds", hangSeconds);
     params.put("request_timeout_seconds", 10);
     params.put("circuit_breaker", "default settings: opens after 5 consecutive failures");
+    params.put("warm_up", "10 seconds of the same load with nothing hanging, discarded");
     Map<String, Object> m = new LinkedHashMap<>();
-    for (boolean hang : new boolean[] {false, true}) {
+    for (String phase : new String[] {"warm_up", "baseline", "with_hung_endpoint"}) {
+      boolean hang = phase.equals("with_hung_endpoint");
+      int duration = phase.equals("warm_up") ? 10 : seconds;
       try (BenchKit kit = new BenchKit(40); var rx = new BenchKit.LoadServer()) {
         rx.handler = r -> {
           if (hang && r.path().equals("/ep_000")) sleep(hangSeconds * 1000L);
@@ -367,7 +541,7 @@ public final class Bench {
         Thread relayThread = every(20, stop, () -> relay.runOnce(500));
         dispatcher.start(Duration.ofMillis(5));
         Random rnd = new Random(run);
-        int published = paced(rate, seconds * 1000L, i -> {
+        int published = paced(rate, duration * 1000L, i -> {
           int target = rnd.nextInt(100) < 30 ? 0 : 1 + rnd.nextInt(endpoints - 1);
           kit.publish("evt_" + i, String.format("t_%03d", target), "x" + i, 1);
         });
@@ -385,7 +559,7 @@ public final class Bench {
         s.put("healthy_deliveries_done", healthyDone);
         s.put("hung_endpoint_deliveries_done", hungDone);
         s.put("hung_endpoint_circuit", kit.jdbc.sql("SELECT CASE WHEN circuit_open_until IS NULL THEN 'closed' ELSE 'open or half-open' END FROM endpoint WHERE id = 'ep_000'").query(String.class).single());
-        m.put(hang ? "with_hung_endpoint" : "baseline", s);
+        if (!phase.equals("warm_up")) m.put(phase, s);
       }
     }
     @SuppressWarnings("unchecked")
@@ -406,8 +580,10 @@ public final class Bench {
     params.put("receiver_delay_ms", 2);
     params.put("max_concurrency_per_endpoint", 8);
     params.put("method", "all events are committed and fanned out first, then the dispatcher drains the backlog; latency is time from drain start to a successful attempt");
+    params.put("warm_up", "one unordered pass, discarded");
     Map<String, Object> m = new LinkedHashMap<>();
-    for (String mode : new String[] {"none", "entity", "endpoint"}) {
+    for (String label : new String[] {"warm_up", "none", "entity", "endpoint"}) {
+      String mode = label.equals("warm_up") ? "none" : label;
       try (BenchKit kit = new BenchKit(40); var rx = new BenchKit.LoadServer()) {
         rx.handler = r -> {
           sleep(2);
@@ -436,7 +612,7 @@ public final class Bench {
         s.put("deliveries_per_second", round(total / secs));
         s.put("p99_ms", round(BenchKit.percentile(lat, 99)));
         s.put("p50_ms", round(BenchKit.percentile(lat, 50)));
-        m.put(mode, s);
+        if (!label.equals("warm_up")) m.put(label, s);
       }
     }
     return m;
@@ -444,15 +620,16 @@ public final class Bench {
 
   /** An open REPEATABLE READ transaction holds back vacuum while the system runs under load. Compared with a control run. */
   static Map<String, Object> longSnapshot(Map<String, Object> params, int run) throws Exception {
-    int seconds = Integer.getInteger("bench.snapshot.seconds", 120);
+    int seconds = Integer.getInteger("bench.snapshot.seconds", 900);
+    String onlyPhase = System.getProperty("bench.snapshot.phase"); // "control", "open", or null for both
     int endpoints = 10, rate = 50;
-    params.put("seconds_open_snapshot", seconds);
-    params.put("note", "SPEC asks for 15 minutes; this run uses the duration above");
+    params.put("seconds_per_phase", seconds);
     params.put("endpoints", endpoints);
     params.put("events_per_second", rate);
     params.put("deliveries_per_second", endpoints * rate);
     Map<String, Object> m = new LinkedHashMap<>();
     for (boolean open : new boolean[] {false, true}) {
+      if (onlyPhase != null && open != onlyPhase.equals("open")) continue;
       try (BenchKit kit = new BenchKit(40); var rx = new BenchKit.LoadServer()) {
         var eps = new Endpoints(kit.jdbc);
         for (int i = 0; i < endpoints; i++) eps.create("ep" + i, rx.url("/ep" + i));
@@ -483,6 +660,8 @@ public final class Bench {
         s.put("claim_round_p99_ms", round(BenchKit.percentile(new ArrayList<>(claimMs), 99)));
         s.put("claim_rounds", claimMs.size());
         s.put("delivery_latency", summary(lat));
+        s.put("deliveries_not_done_at_end", count(kit, "SELECT count(*) FROM delivery WHERE status <> 'done'"));
+        s.put("events_not_relayed_at_end", count(kit, "SELECT count(*) FROM outbox WHERE processed_at IS NULL"));
         for (String table : new String[] {"delivery", "outbox", "attempt_default", "endpoint", "sequence_counter"}) {
           var row = kit.jdbc.sql("SELECT n_dead_tup, n_live_tup, pg_total_relation_size(relid), COALESCE(autovacuum_count, 0) FROM pg_stat_user_tables WHERE relname = ?")
               .param(table).query((rs, i) -> new long[] {rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)}).single();
@@ -579,6 +758,11 @@ public final class Bench {
         long replayStartNanos = System.nanoTime();
         int queued = new Replay(kit.jdbc).redeliver("r", 1, seeded).size();
         Instant replayStart = Instant.now();
+        AtomicLong replayDoneNanos = new AtomicLong();
+        Thread replayWatch = Thread.ofPlatform().daemon().start(() -> {
+          while (count(kit, "SELECT count(*) FROM delivery WHERE status = 'ready' AND lane = 'replay'") > 0) sleep(100);
+          replayDoneNanos.set(System.nanoTime());
+        });
         paced(liveRate, replaySeconds * 1000L, i -> {
           int e = rnd.nextInt(entities);
           kit.publish("live_b_" + i, "t", "x" + e, ++versions[e]);
@@ -586,7 +770,9 @@ public final class Bench {
         Instant replayEnd = Instant.now();
         deadline = System.currentTimeMillis() + 120_000;
         while (count(kit, "SELECT (SELECT count(*) FROM outbox WHERE processed_at IS NULL) + (SELECT count(*) FROM delivery WHERE status = 'ready')") > 0 && System.currentTimeMillis() < deadline) sleep(100);
-        double replayDrainSeconds = (System.nanoTime() - replayStartNanos) / 1e9;
+        replayWatch.join(120_000);
+        if (replayDoneNanos.get() == 0) throw new IllegalStateException("replay did not finish");
+        double replayDrainSeconds = (replayDoneNanos.get() - replayStartNanos) / 1e9;
         stop.set(true);
         dispatcher.stop();
         relayThread.join();
@@ -615,7 +801,7 @@ public final class Bench {
         m.put("live_without_replay", summary(base));
         m.put("live_during_replay", summary(during));
         m.put("live_p99_change_ms", round(BenchKit.percentile(during, 99) - BenchKit.percentile(base, 99)));
-        m.put("seconds_until_replay_and_live_backlog_empty", round(replayDrainSeconds));
+        m.put("seconds_until_all_replays_delivered", round(replayDrainSeconds));
         Map<String, Object> out = new LinkedHashMap<>();
         outcomes.forEach((k, v) -> out.put(k, v.get()));
         m.put("receiver_outcomes_after_seed", out);
