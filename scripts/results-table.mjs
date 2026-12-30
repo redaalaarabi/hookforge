@@ -54,7 +54,7 @@ const summaries = {
   ],
   "commit-relay-crash": (r) => [
     verdict(r.every((x) => x.metrics.deliveries_never_received === 0 && x.metrics.endpoints_with_a_sequence_gap_or_repeat === 0)),
-    `Deliveries never received: ${range(r, (x) => x.metrics.deliveries_never_received)} of ${range(r, (x) => x.metrics.deliveries_expected)}. Endpoints with a sequence gap or repeat: ${range(r, (x) => x.metrics.endpoints_with_a_sequence_gap_or_repeat)}.`,
+    `Killed per run: ${range(r, (x) => x.metrics.publisher_processes_killed)} application processes after they committed, ${range(r, (x) => x.metrics.relay_processes_killed)} relay processes mid-work. Deliveries never received: ${range(r, (x) => x.metrics.deliveries_never_received)} of ${range(r, (x) => x.metrics.deliveries_expected)}. Endpoints with a sequence gap or repeat: ${range(r, (x) => x.metrics.endpoints_with_a_sequence_gap_or_repeat)}.`,
   ],
   "detection-time": (r) => [
     verdict(r.every((x) => x.metrics.all_repaired && x.metrics.discards_detected === x.metrics.events_discarded_silently)),
@@ -87,7 +87,7 @@ const summaries = {
     const seconds = r[0].params.seconds_per_phase;
     return [
       seconds >= 900 ? "Measured" : `Measured for ${seconds} s, SPEC.md asks for 900 s`,
-      `Control, then with the transaction open. \`delivery\` dead tuples: ${range(r, (x) => c(x).table_delivery.dead_tuples)}, then ${range(r, (x) => o(x).table_delivery.dead_tuples)}. \`delivery\` size in bytes: ${range(r, (x) => c(x).table_delivery.total_size_bytes)}, then ${range(r, (x) => o(x).table_delivery.total_size_bytes)}. Claim round p99: ${range(r, (x) => c(x).claim_round_p99_ms)} ms, then ${range(r, (x) => o(x).claim_round_p99_ms)} ms. Delivery p99: ${range(r, (x) => c(x).delivery_latency.p99_ms)} ms, then ${range(r, (x) => o(x).delivery_latency.p99_ms)} ms. Deliveries not done when the run ended: ${range(r, (x) => c(x).deliveries_not_done_at_end)}, then ${range(r, (x) => o(x).deliveries_not_done_at_end)}.`,
+      `Control, then with the transaction open. \`delivery\` dead tuples: ${range(r, (x) => c(x).table_delivery.dead_tuples)}, then ${range(r, (x) => o(x).table_delivery.dead_tuples)}. \`delivery\` size in bytes: ${range(r, (x) => c(x).table_delivery.total_size_bytes)}, then ${range(r, (x) => o(x).table_delivery.total_size_bytes)}. Claim round p99: ${range(r, (x) => c(x).claim_round_p99_ms)} ms, then ${range(r, (x) => o(x).claim_round_p99_ms)} ms. Delivery p99, counting finished deliveries only: ${range(r, (x) => c(x).delivery_latency.p99_ms)} ms, then ${range(r, (x) => o(x).delivery_latency.p99_ms)} ms. Deliveries finished: ${range(r, (x) => c(x).delivery_latency.count)}, then ${range(r, (x) => o(x).delivery_latency.count)}. Fanned out but not delivered at the end: ${range(r, (x) => c(x).deliveries_not_done_at_end)}, then ${range(r, (x) => o(x).deliveries_not_done_at_end)}. Events never fanned out: ${range(r, (x) => c(x).events_not_relayed_at_end)}, then ${range(r, (x) => o(x).events_not_relayed_at_end)}.`,
     ];
   },
   "replay-live": (r) => [
