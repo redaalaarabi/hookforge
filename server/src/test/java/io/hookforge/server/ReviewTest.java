@@ -142,6 +142,48 @@ class ReviewTest {
     }
   }
 
+  /**
+   * Replayed deliveries, two of them for one entity, plus live traffic for the same entity, with two
+   * dispatchers. At no time may two requests for that entity be in flight.
+   */
+  @Test
+  void replayNeverPutsTwoRequestsForOneEntityInFlight() throws Exception {
+    var db = TestDb.reset();
+    String secret = new Endpoints(db.jdbc).create("e", "http://x/");
+    AtomicInteger inFlight = new AtomicInteger();
+    AtomicInteger max = new AtomicInteger();
+    try (var rx = new TestReceiver(List.of(secret))) {
+      rx.responder = r -> {
+        max.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+        try {
+          Thread.sleep(50);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+        inFlight.decrementAndGet();
+        return 200;
+      };
+      db.jdbc.sql("UPDATE endpoint SET url = ?, max_concurrency = 8").param(rx.url()).update();
+      for (int i = 1; i <= 4; i++) {
+        int v = i;
+        db.tx.executeWithoutResult(s -> Outbox.append(db.jdbc, new Event("e" + v, "t", "x", v, "{}")));
+      }
+      new Relay(db.jdbc, db.tx).runOnce(100);
+      db.jdbc.sql("UPDATE delivery SET status = 'done' WHERE seq <= 3").update();
+      assertThat(new Replay(db.jdbc).redeliver("e", 1, 3)).hasSize(3);
+      var cfg = Cfg.of(Duration.ofSeconds(10), Duration.ofSeconds(5), 5, n -> Duration.ofMillis(10), 20);
+      var d1 = new Dispatcher(db.jdbc, db.tx, cfg);
+      var d2 = new Dispatcher(db.jdbc, db.tx, cfg);
+      d1.start(Duration.ofMillis(1));
+      d2.start(Duration.ofMillis(1));
+      IsolationTest.waitFor(() -> db.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'done'").query(Long.class).single() == 4, 10_000);
+      d1.stop();
+      d2.stop();
+      assertThat(db.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'done'").query(Long.class).single()).isEqualTo(4);
+      assertThat(max.get()).as("requests in flight for one entity").isEqualTo(1);
+    }
+  }
+
   /** A signature made for one event must not verify with another event's id or a changed timestamp. */
   @Test
   void signatureBindsIdTimestampAndBody() {
