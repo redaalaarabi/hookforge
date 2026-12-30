@@ -1,0 +1,39 @@
+23:28:49.699 UTC [1423] LOG:  duration: 9711.789 ms  plan:
+	Query Text: UPDATE delivery d SET locked_until = now() + make_interval(secs => $1)
+	FROM (SELECT x.id FROM delivery x
+	      WHERE x.endpoint_id = $2 AND x.lane = $3 AND x.status = 'ready' AND x.next_attempt_at <= now()
+	        AND (x.locked_until IS NULL OR x.locked_until < now())
+	        AND ($4 = 'none' OR x.entity_id <> ALL ($5))
+	 AND NOT EXISTS (SELECT 1 FROM delivery p
+	                 WHERE p.endpoint_id = x.endpoint_id AND p.status = 'ready' AND p.lane <> 'replay'
+	                   AND p.entity_id = x.entity_id AND p.seq < x.seq)
+	      ORDER BY x.seq LIMIT $6 FOR UPDATE SKIP LOCKED) c
+	WHERE d.id = c.id
+	Update on delivery d  (cost=8.93..16.98 rows=1 width=46) (actual time=9711.616..9711.783 rows=8.00 loops=1)
+	  Buffers: shared hit=5104860
+	  ->  Nested Loop  (cost=8.93..16.98 rows=1 width=46) (actual time=9711.473..9711.497 rows=8.00 loops=1)
+	        Buffers: shared hit=5104652
+	        ->  Subquery Scan on c  (cost=8.64..8.66 rows=1 width=40) (actual time=9711.449..9711.459 rows=8.00 loops=1)
+	              Buffers: shared hit=5104628
+	              ->  Limit  (cost=8.64..8.65 rows=1 width=28) (actual time=9711.437..9711.445 rows=8.00 loops=1)
+	                    Buffers: shared hit=5104628
+	                    ->  LockRows  (cost=8.64..8.65 rows=1 width=28) (actual time=9711.435..9711.442 rows=8.00 loops=1)
+	                          Buffers: shared hit=5104628
+	                          ->  Sort  (cost=8.64..8.64 rows=1 width=28) (actual time=9711.424..9711.426 rows=8.00 loops=1)
+	                                Buffers: shared hit=5104620
+	                                ->  Nested Loop Anti Join  (cost=0.50..8.63 rows=1 width=28) (actual time=12.942..9709.013 rows=1241.00 loops=1)
+	                                      Join Filter: ((p.seq < x.seq) AND (p.entity_id = x.entity_id))
+	                                      Rows Removed by Join Filter: 1540081
+	                                      Buffers: shared hit=5104620
+	                                      ->  Index Scan using delivery_ready on delivery x  (cost=0.25..4.32 rows=1 width=31) (actual time=5.167..10.679 rows=1241.00 loops=1)
+	                                            Index Cond: (next_attempt_at <= now())
+	                                            Filter: ((endpoint_id = ($2)::text) AND (lane = ($3)::text) AND (status = 'ready'::text) AND ((locked_until IS NULL) OR (locked_until < now())) AND ((($4):
+	                                            Rows Removed by Filter: 11177
+	                                            Buffers: shared hit=4110
+	                                      ->  Index Scan using delivery_ready on delivery p  (cost=0.25..4.29 rows=1 width=23) (actual time=5.127..7.736 rows=1241.00 loops=1241)
+	                                            Filter: ((lane <> 'replay'::text) AND (endpoint_id = ($2)::text) AND (status = 'ready'::text))
+	                                            Rows Removed by Filter: 11177
+	                                            Buffers: shared hit=5100510
+	        ->  Index Scan using delivery_pkey on delivery d  (cost=0.29..8.30 rows=1 width=14) (actual time=0.003..0.003 rows=1.00 loops=8)
+	              Index Cond: (id = c.id)
+	              Buffers: shared hit=24

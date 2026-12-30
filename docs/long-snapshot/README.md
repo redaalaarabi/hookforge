@@ -40,9 +40,14 @@ The same code gives very different results from run to run. All code from `deb10
 up, and on top of that some runs collapse. No run of `deb109e` collapsed in 7 tries. `365f180` and the later code each did in 2 of 5.
 There are too few runs of `e102f43` and `bb1b27f` to say which change is the first.
 
-The collapses of `365f180` were a change of query plan in the middle of the run. In the window ending at 90 s of one of them, the
-claim statement touched 368169 pages per call (59 calls, 27 s in total), against 8551 in a healthy run of the same commit, and only
-480 deliveries finished. It recovered later in the run.
+The collapses of `365f180` were a change of query plan in the middle of the run. In one captured run
+([collapse-plan.txt](collapse-plan.txt)), autovacuum analyzed `delivery` at a moment when the queue was empty. The planner then
+expected one pending row and compared every pending delivery with every entry of `delivery_ready`, dead ones included: one claim
+read 5104860 pages and took 9.7 s for 8 deliveries, and the run finished 30352 of 60000.
+
+The review fixes did not introduce this. [reproduce-plan.sql](reproduce-plan.sql) sets up those statistics directly: with 1200
+pending deliveries for the endpoint, the `deb109e` claim and the `365f180` claim both chose that plan and both read 614923 pages
+(about 4.3 s each). That no `deb109e` run hit it is down to when autovacuum happened to analyze.
 
 ## After the fix
 
