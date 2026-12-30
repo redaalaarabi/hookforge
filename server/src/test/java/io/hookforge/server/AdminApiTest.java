@@ -116,4 +116,12 @@ class AdminApiTest {
     assertThat(r.path("dry_run").asBoolean()).isTrue();
     assertThat(call("POST", "/api/admin/endpoints/alpha/replay", "s3cret", "{\"from\":1,\"to\":50000,\"dry_run\":false}").statusCode()).isEqualTo(400);
   }
+
+  @org.junit.jupiter.api.Test
+  void canListenOnLoopbackOnly() throws Exception {
+    var address = new java.net.InetSocketAddress("127.0.0.1", 0);
+    try (var local = new ApiServer(db.jdbc, new Replay(db.jdbc), address, "tok")) {
+      org.junit.jupiter.api.Assertions.assertTrue(local.address().getAddress().isLoopbackAddress());
+    }
+  }
 }

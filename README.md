@@ -73,7 +73,7 @@ scripts/demo.sh
 
 It starts PostgreSQL, the sender, a receiver that acknowledges about 5% of events without processing them and fails about 5% of requests with HTTP 500, and the dashboard at http://127.0.0.1:3000. It uses ports 3000 and 18080. The backend log is `/tmp/hookforge-demo.log`.
 
-The demo API listens on all network interfaces with the token `demo-token`. Run it only on a machine where that is acceptable.
+The demo API and dashboard listen on 127.0.0.1 only, with the token `demo-token`.
 
 The dashboard shows the sender's view: pending and dead sequence ranges. It cannot show events that a receiver acknowledged and discarded. Those appear only in the receiver's own missing list, and the demo receiver requests them again by itself.
 

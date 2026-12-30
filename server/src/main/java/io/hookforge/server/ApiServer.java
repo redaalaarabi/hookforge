@@ -32,15 +32,24 @@ public final class ApiServer implements AutoCloseable {
 
   /** adminToken protects /api/admin/*; if null or blank those routes answer 404. */
   public ApiServer(JdbcClient jdbc, Replay replay, int port, String adminToken) throws IOException {
+    this(jdbc, replay, new InetSocketAddress(port), adminToken);
+  }
+
+  /** Same, listening on one address only, for example 127.0.0.1. */
+  public ApiServer(JdbcClient jdbc, Replay replay, InetSocketAddress address, String adminToken) throws IOException {
     this.jdbc = jdbc;
     this.replay = replay;
     this.dashboard = new Dashboard(jdbc);
     this.adminToken = adminToken == null || adminToken.isBlank() ? null : adminToken;
-    this.server = HttpServer.create(new InetSocketAddress(port), 0);
+    this.server = HttpServer.create(address, 0);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.createContext("/api/endpoints/", this::route);
     server.createContext("/api/admin/", this::admin);
     server.start();
+  }
+
+  InetSocketAddress address() {
+    return server.getAddress();
   }
 
   public int port() {

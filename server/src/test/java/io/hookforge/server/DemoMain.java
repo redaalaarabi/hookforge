@@ -42,7 +42,7 @@ public final class DemoMain {
     });
     http.start();
     db.jdbc.sql("UPDATE endpoint SET url = ?").param("http://127.0.0.1:" + http.getAddress().getPort() + "/hook").update();
-    var api = new ApiServer(db.jdbc, new Replay(db.jdbc), 18080, "demo-token");
+    var api = new ApiServer(db.jdbc, new Replay(db.jdbc), new java.net.InetSocketAddress("127.0.0.1", 18080), "demo-token");
     var relay = new Relay(db.jdbc, db.tx);
     var dispatcher = new Dispatcher(db.jdbc, db.tx, new Dispatcher.Config(Duration.ofSeconds(30), Duration.ofSeconds(10), 4, n -> Duration.ofSeconds(2), 50, 5, Duration.ofSeconds(10), 50));
     dispatcher.start(Duration.ofMillis(50));
