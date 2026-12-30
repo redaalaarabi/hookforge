@@ -1,6 +1,6 @@
 # hookforge
 
-Webhook delivery from a PostgreSQL outbox. The receiver can prove that nothing is missing, and a failing delivery blocks only the entity it belongs to. See [SPEC.md](SPEC.md) for the design and [AGENTS.md](AGENTS.md) for working rules.
+Webhook delivery from a PostgreSQL outbox. The receiver can prove that nothing is missing, and a failing delivery blocks only the entity it belongs to. See [SPEC.md](SPEC.md) for the design.
 
 ## What is built
 
