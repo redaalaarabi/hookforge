@@ -99,7 +99,7 @@ All result files were measured at commit `6cfedd6e9318045888502ee16d542b39377146
 | Kill the dispatcher process 100 times | Met | Events never received: 0. Duplicate rate: 0.71 to 2.08 percent. Kills that left deliveries in flight: 100 of 100. |
 | Crash between commit and relay | Not run | No result file. |
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
-| Receiver returns 200 and discards 1% | Not run | No result file. |
+| Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 947.29 to 982.97 ms with a 1 s checkpoint interval. |
 | Transactions commit out of order | Not run | No result file. |
 | One of 200 endpoints hangs | Not run | No result file. |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
@@ -168,7 +168,21 @@ Parameters: events_per_case = 1000; final_events_discarded = 1, 10 and 100; even
 
 #### Receiver returns 200 and discards 1%
 
-Not run. No result file.
+Source: `results/detection-time-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: publish_rate_per_second = 200; publish_seconds = 25; discard_percent = 1; checkpoint_interval_seconds = 1; repair_interval_seconds = 1; detection_time_definition = from the moment the receiver discards an event to the moment the receiver has stored the next checkpoint and computed it as missing
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| events_published | 5002 | 5001 | 5002 | 5002 | 5001 to 5002 |
+| events_discarded_silently | 53 | 54 | 51 | 53 | 51 to 54 |
+| discards_detected | 53 | 54 | 51 | 53 | 51 to 54 |
+| events_applied_at_end | 5002 | 5001 | 5002 | 5002 | 5001 to 5002 |
+| all_repaired | true | true | true |  |  |
+| detection_p50_ms | 604.75 | 488 | 563.05 | 563.05 | 488 to 604.75 |
+| detection_p95_ms | 974 | 982.97 | 947.29 | 974 | 947.29 to 982.97 |
+| detection_max_ms | 1003.34 | 1002.46 | 1003.52 | 1003.34 | 1002.46 to 1003.52 |
+| seconds_from_last_publish_to_all_applied | 1.2 | 0.2 | 1.2 | 1.2 | 0.2 to 1.2 |
 
 #### Transactions commit out of order
 
