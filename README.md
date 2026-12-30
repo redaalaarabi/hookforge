@@ -99,7 +99,7 @@ All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb
 | Crash between commit and relay | Met | Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
 | Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 935.76 to 970.99 ms with a 1 s checkpoint interval. |
-| Transactions commit out of order | Not run | No result file. |
+| Transactions commit out of order | Met | A reader polling by `id > last_seen` lost 5252 to 5373 of 8000 events. The relay lost 0. |
 | One of 200 endpoints hangs | Not run | No result file. |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
 | Open REPEATABLE READ transaction under load | Not run | No result file. |
@@ -185,7 +185,17 @@ Parameters: publish_rate_per_second = 200; publish_seconds = 25; discard_percent
 
 #### Transactions commit out of order
 
-Not run. No result file.
+Source: `results/out-of-order-commit-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: writer_threads = 16; events_per_writer = 500; random_delay_before_commit_ms = 0 to 20
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| events_committed | 8000 | 8000 | 8000 | 8000 | 8000 to 8000 |
+| cursor_reader_saw | 2627 | 2692 | 2748 | 2692 | 2627 to 2748 |
+| cursor_reader_lost | 5373 | 5308 | 5252 | 5308 | 5252 to 5373 |
+| relay_saw | 8000 | 8000 | 8000 | 8000 | 8000 to 8000 |
+| relay_lost | 0 | 0 | 0 | 0 | 0 to 0 |
 
 #### One of 200 endpoints hangs
 
