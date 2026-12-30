@@ -100,7 +100,7 @@ All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
 | Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 935.76 to 970.99 ms with a 1 s checkpoint interval. |
 | Transactions commit out of order | Met | A reader polling by `id > last_seen` lost 5252 to 5373 of 8000 events. The relay lost 0. |
-| One of 200 endpoints hangs | Not run | No result file. |
+| One of 200 endpoints hangs | Met | Healthy p99 with the hung endpoint divided by baseline p99: 1.23 to 1.54 (limit 2). |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
 | Open REPEATABLE READ transaction under load | Not run | No result file. |
 | Replay 10,000 during live traffic | Not run | No result file. |
@@ -199,7 +199,33 @@ Parameters: writer_threads = 16; events_per_writer = 500; random_delay_before_co
 
 #### One of 200 endpoints hangs
 
-Not run. No result file.
+Source: `results/hung-endpoint-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: endpoints = 200; events_per_second = 300; seconds = 30; share_of_traffic_to_hung_endpoint_percent = 30; hang_seconds = 30; request_timeout_seconds = 10; circuit_breaker = default settings: opens after 5 consecutive failures; warm_up = 10 seconds of the same load with nothing hanging, discarded
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| baseline.count | 6298 | 6247 | 6341 | 6298 | 6247 to 6341 |
+| baseline.p50_ms | 11.33 | 11.22 | 11.2 | 11.22 | 11.2 to 11.33 |
+| baseline.p95_ms | 15 | 15.02 | 15.13 | 15.02 | 15 to 15.13 |
+| baseline.p99_ms | 16.49 | 16.66 | 16.93 | 16.66 | 16.49 to 16.93 |
+| baseline.max_ms | 34.44 | 25.52 | 25.89 | 25.89 | 25.52 to 34.44 |
+| baseline.events_published | 9002 | 9001 | 9002 | 9002 | 9001 to 9002 |
+| baseline.healthy_deliveries | 6298 | 6247 | 6341 | 6298 | 6247 to 6341 |
+| baseline.healthy_deliveries_done | 6298 | 6247 | 6341 | 6298 | 6247 to 6341 |
+| baseline.hung_endpoint_deliveries_done | 2704 | 2754 | 2661 | 2704 | 2661 to 2754 |
+| baseline.hung_endpoint_circuit | closed | closed | closed |  |  |
+| with_hung_endpoint.count | 6297 | 6247 | 6340 | 6297 | 6247 to 6340 |
+| with_hung_endpoint.p50_ms | 13 | 12.51 | 14.15 | 13 | 12.51 to 14.15 |
+| with_hung_endpoint.p95_ms | 17.94 | 18.34 | 22.59 | 18.34 | 17.94 to 22.59 |
+| with_hung_endpoint.p99_ms | 20.65 | 20.53 | 26.03 | 20.65 | 20.53 to 26.03 |
+| with_hung_endpoint.max_ms | 23.87 | 23.63 | 30.03 | 23.87 | 23.63 to 30.03 |
+| with_hung_endpoint.events_published | 9001 | 9001 | 9001 | 9001 | 9001 to 9001 |
+| with_hung_endpoint.healthy_deliveries | 6297 | 6247 | 6340 | 6297 | 6247 to 6340 |
+| with_hung_endpoint.healthy_deliveries_done | 6297 | 6247 | 6340 | 6297 | 6247 to 6340 |
+| with_hung_endpoint.hung_endpoint_deliveries_done | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_hung_endpoint.hung_endpoint_circuit | open or half-open | open or half-open | open or half-open |  |  |
+| healthy_p99_ratio_hung_over_baseline | 1.25 | 1.23 | 1.54 | 1.25 | 1.23 to 1.54 |
 
 #### Unordered, entity FIFO, endpoint FIFO
 

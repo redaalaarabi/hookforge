@@ -1,0 +1,52 @@
+{
+  "scenario" : "hung-endpoint",
+  "run" : 2,
+  "commit" : "473fef6fb711c82264f955546414b2727c06fb6a",
+  "finished_at" : "2026-12-30T09:58:14.571122041Z",
+  "hardware" : {
+    "cpus_visible_to_jvm" : 8,
+    "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
+    "memory_total" : "32317648 kB",
+    "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
+    "java" : "Amazon.com Inc. 25.0.5.1",
+    "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
+    "container_limits" : "none: Docker is not available in the benchmark environment, so no fixed CPU or memory limits were applied"
+  },
+  "params" : {
+    "endpoints" : 200,
+    "events_per_second" : 300,
+    "seconds" : 30,
+    "share_of_traffic_to_hung_endpoint_percent" : 30,
+    "hang_seconds" : 30,
+    "request_timeout_seconds" : 10,
+    "circuit_breaker" : "default settings: opens after 5 consecutive failures",
+    "warm_up" : "10 seconds of the same load with nothing hanging, discarded"
+  },
+  "metrics" : {
+    "baseline" : {
+      "count" : 6247,
+      "p50_ms" : 11.22,
+      "p95_ms" : 15.02,
+      "p99_ms" : 16.66,
+      "max_ms" : 25.52,
+      "events_published" : 9001,
+      "healthy_deliveries" : 6247,
+      "healthy_deliveries_done" : 6247,
+      "hung_endpoint_deliveries_done" : 2754,
+      "hung_endpoint_circuit" : "closed"
+    },
+    "with_hung_endpoint" : {
+      "count" : 6247,
+      "p50_ms" : 12.51,
+      "p95_ms" : 18.34,
+      "p99_ms" : 20.53,
+      "max_ms" : 23.63,
+      "events_published" : 9001,
+      "healthy_deliveries" : 6247,
+      "healthy_deliveries_done" : 6247,
+      "hung_endpoint_deliveries_done" : 0,
+      "hung_endpoint_circuit" : "open or half-open"
+    },
+    "healthy_p99_ratio_hung_over_baseline" : 1.23
+  }
+}
