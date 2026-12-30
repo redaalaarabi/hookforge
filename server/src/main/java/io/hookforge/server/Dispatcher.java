@@ -55,6 +55,7 @@ public final class Dispatcher {
   private final Config config;
   private final Consumer<String> faultPoint;
   private final TokenBucket replayBucket;
+  private volatile java.util.function.LongConsumer claimTimer = n -> {};
   private volatile boolean running;
   private Thread loop;
 
@@ -141,7 +142,21 @@ public final class Dispatcher {
     record(c, code, error, (int) ((System.nanoTime() - start) / 1_000_000));
   }
 
+  /** Receives the duration in nanoseconds of every claim round (all endpoints). For benchmarks. */
+  public void setClaimTimer(java.util.function.LongConsumer timer) {
+    this.claimTimer = timer;
+  }
+
   private List<Claimed> claim() {
+    long t0 = System.nanoTime();
+    try {
+      return claimAll();
+    } finally {
+      claimTimer.accept(System.nanoTime() - t0);
+    }
+  }
+
+  private List<Claimed> claimAll() {
     List<String> endpoints = jdbc.sql("""
         SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id
         WHERE d.status = 'ready' AND d.next_attempt_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now())
@@ -178,21 +193,35 @@ public final class Dispatcher {
             FROM (SELECT x.id FROM delivery x
                   WHERE x.endpoint_id = :ep AND x.lane = :lane AND x.status = 'ready' AND x.next_attempt_at <= now()
                     AND (x.locked_until IS NULL OR x.locked_until < now())
-                    AND (:ordering = 'none' OR x.lane = 'replay' OR NOT EXISTS (
-                          SELECT 1 FROM delivery p
-                          WHERE p.endpoint_id = x.endpoint_id AND p.status = 'ready' AND p.lane <> 'replay' AND p.seq < x.seq
-                            AND (:ordering = 'endpoint' OR p.entity_id = x.entity_id)))
+            """ + orderingClause(e[4].toString(), lane) + """
                   ORDER BY x.seq LIMIT :n FOR UPDATE SKIP LOCKED) c
             WHERE d.id = c.id
             RETURNING d.id, d.event_id, d.payload, d.attempts, d.lane
             """)
             .param("lease", config.lease().toMillis() / 1000.0).param("ep", endpointId).param("lane", lane)
-            .param("ordering", e[4]).param("n", limit)
+            .param("n", limit)
             .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5)}).list();
         for (Object[] r : rows) out.add(new Claimed((Long) r[0], (String) r[1], endpointId, (String) e[0], (String) r[2], (Integer) r[3], (String) r[4], secrets));
       }
       return out;
     });
+  }
+
+  /**
+   * Extra claim condition for the ordering mode. Replay-lane deliveries are never held back.
+   * Endpoint mode names the single lowest pending sequence, which PostgreSQL can find with one index probe.
+   * Entity mode rejects a candidate when an earlier one for the same entity is pending, which costs a probe per candidate.
+   */
+  static String orderingClause(String ordering, String lane) {
+    if (lane.equals("replay") || ordering.equals("none")) return "";
+    if (ordering.equals("endpoint")) {
+      return " AND x.seq = (SELECT min(m.seq) FROM delivery m WHERE m.endpoint_id = :ep AND m.status = 'ready' AND m.lane <> 'replay') ";
+    }
+    return """
+         AND NOT EXISTS (SELECT 1 FROM delivery p
+                         WHERE p.endpoint_id = x.endpoint_id AND p.status = 'ready' AND p.lane <> 'replay'
+                           AND p.entity_id = x.entity_id AND p.seq < x.seq)
+        """;
   }
 
   private int send(Claimed c) throws Exception {

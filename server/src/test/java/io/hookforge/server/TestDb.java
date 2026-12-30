@@ -38,7 +38,7 @@ public final class TestDb {
   }
 
   /** A fresh empty database on the same server, for the receiver side of a test. */
-  static synchronized DataSource freshDatabase(String name) {
+  public static synchronized DataSource freshDatabase(String name) {
     try {
       DataSource admin = pg.getPostgresDatabase();
       try (Connection c = admin.getConnection(); Statement st = c.createStatement()) {
@@ -55,7 +55,7 @@ public final class TestDb {
     return pg.getJdbcUrl("postgres", "postgres");
   }
 
-  static String version(TestDb db) {
+  public static String version(TestDb db) {
     return db.jdbc.sql("SHOW server_version").query(String.class).single();
   }
 }
