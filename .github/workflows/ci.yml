@@ -14,6 +14,10 @@ jobs:
           cache: maven
       # Tests start an embedded PostgreSQL 18 (no Docker, no API keys).
       - run: mvn -B verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/results-table.mjs --check
   receiver-ts:
     runs-on: ubuntu-latest
     defaults:
