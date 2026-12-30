@@ -90,13 +90,13 @@ How the measurements differ from the plan in SPEC.md, and what they do not show:
 - Dead tuple counts are PostgreSQL's estimates from `pg_stat_user_tables`. The two phases of the open-transaction test ran as separate processes.
 
 <!-- results:start -->
-All result files were measured at commit `none`.
+All result files were measured at commit `6cfedd6e9318045888502ee16d542b39377146b4`.
 
 ### Against the SPEC.md criteria
 
 | Test | Outcome | What the runs show |
 |---|---|---|
-| Kill the dispatcher process 100 times | Not run | No result file. |
+| Kill the dispatcher process 100 times | Met | Events never received: 0. Duplicate rate: 0.71 to 2.08 percent. Kills that left deliveries in flight: 100 of 100. |
 | Crash between commit and relay | Not run | No result file. |
 | Drop the final N events | Not run | No result file. |
 | Receiver returns 200 and discards 1% | Not run | No result file. |
@@ -110,7 +110,21 @@ All result files were measured at commit `none`.
 
 #### Kill the dispatcher process 100 times
 
-Not run. No result file.
+Source: `results/process-kill-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: events = 10000; kills = 100; kill_signal = SIGKILL (Process.destroyForcibly); receiver_delay_ms = 20; lease_seconds = 3; kill_timing = 0 to 100 ms after the new process has claimed deliveries
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| processes_killed | 100 | 100 | 100 | 100 | 100 to 100 |
+| kills_that_left_deliveries_in_flight | 100 | 100 | 100 | 100 | 100 to 100 |
+| deliveries_done_when_kills_ended | 0 | 0 | 0 | 0 | 0 to 0 |
+| deliveries_done_at_end | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| events_never_received | 0 | 0 | 0 | 0 | 0 to 0 |
+| requests_received | 10071 | 10208 | 10121 | 10121 | 10071 to 10208 |
+| unique_events_received | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| duplicate_requests | 71 | 208 | 121 | 121 | 71 to 208 |
+| duplicate_rate_percent | 0.71 | 2.08 | 1.21 | 1.21 | 0.71 to 2.08 |
 
 #### Crash between commit and relay
 
