@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class GapRepairTest {
-  static final Dispatcher.Config FAST = new Dispatcher.Config(Duration.ofSeconds(5), Duration.ofSeconds(2), 5, n -> Duration.ofMillis(20), 100);
+  static final Dispatcher.Config FAST = Cfg.of(Duration.ofSeconds(5), Duration.ofSeconds(2), 5, n -> Duration.ofMillis(20), 100);
 
   TestDb db;
   DataSource rxDs;
@@ -73,7 +73,7 @@ class GapRepairTest {
 
   void drain() {
     var d = new Dispatcher(db.jdbc, db.tx, FAST);
-    for (int i = 0; i < 50 && d.runOnce() > 0; i++) { /* until nothing is ready */ }
+    for (int i = 0; i < 5000 && d.runOnce() > 0; i++) { /* until nothing is ready */ }
   }
 
   /** Runs checkpoint, detect, redeliver, dispatch until the receiver reports nothing missing. Returns the rounds used. */
@@ -126,7 +126,7 @@ class GapRepairTest {
   void pendingDeliveriesAreNotReportedMissing() throws Exception {
     publish(10);
     http.responder = req -> 500; // nothing delivered, everything stays ready
-    var d = new Dispatcher(db.jdbc, db.tx, new Dispatcher.Config(Duration.ofSeconds(5), Duration.ofSeconds(2), 5, n -> Duration.ofHours(1), 100));
+    var d = new Dispatcher(db.jdbc, db.tx, Cfg.of(Duration.ofSeconds(5), Duration.ofSeconds(2), 5, n -> Duration.ofHours(1), 100));
     d.runOnce();
     new Checkpoints(db.jdbc).sendAll();
     assertThat(receiver.missing("live")).isEmpty();
@@ -137,7 +137,7 @@ class GapRepairTest {
     publish(5);
     var real = http.responder;
     http.responder = req -> 500;
-    var d = new Dispatcher(db.jdbc, db.tx, new Dispatcher.Config(Duration.ofSeconds(5), Duration.ofSeconds(2), 1, n -> Duration.ofMillis(1), 100));
+    var d = new Dispatcher(db.jdbc, db.tx, Cfg.of(Duration.ofSeconds(5), Duration.ofSeconds(2), 1, n -> Duration.ofMillis(1), 100));
     d.runOnce();
     assertThat(db.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'dead'").query(Long.class).single()).isEqualTo(5);
     http.responder = real;

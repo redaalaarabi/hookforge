@@ -22,7 +22,7 @@ test("verify rejects tampering, old timestamps and wrong secrets; accepts either
 });
 
 function msg(seq: number) {
-  return JSON.stringify({ type: "t", event_id: `e${seq}`, lane: "live", seq, entity_id: "x", entity_version: 1, data: {} });
+  return JSON.stringify({ type: "t", event_id: `e${seq}`, lane: "live", seq, entity_id: `x${seq}`, entity_version: 1, data: {} });
 }
 function send(r: Receiver<any>, body: string, effect: (...a: any[]) => Promise<void> = async () => {}) {
   return r.handle(headers([SECRET], "id" + Math.random().toString(36).slice(2), Math.floor(Date.now() / 1000), body), body, effect);
@@ -55,4 +55,16 @@ test("bad signature and malformed bodies are refused", async () => {
   const r = new Receiver(new MemoryStore(), [SECRET]);
   assert.equal(await r.handle({}, msg(1), async () => {}), "bad_signature");
   assert.equal(await send(r, "not json"), "bad_message");
+});
+
+test("an older entity version arriving late is recorded but not applied", async () => {
+  const r = new Receiver(new MemoryStore(), [SECRET]);
+  const body = (seq: number, v: number) => JSON.stringify({ type: "t", event_id: `e${seq}`, lane: "live", seq, entity_id: "o1", entity_version: v, data: {} });
+  const applied: number[] = [];
+  const fx = async (_tx: unknown, m: { entityVersion: number }) => void applied.push(m.entityVersion);
+  assert.equal(await send(r, body(2, 2), fx), "processed");
+  assert.equal(await send(r, body(1, 1), fx), "stale");
+  assert.deepEqual(applied, [2]);
+  await send(r, JSON.stringify({ type: "hookforge.checkpoint", lane: "live", highest_assigned: 2, pending: [] }));
+  assert.deepEqual(await r.missing("live"), []);
 });

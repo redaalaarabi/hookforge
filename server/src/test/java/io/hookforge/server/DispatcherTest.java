@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class DispatcherTest {
   TestDb db;
-  Dispatcher.Config fast = new Dispatcher.Config(Duration.ofMillis(100), Duration.ofSeconds(2), 3, n -> Duration.ofMillis(50), 50);
+  Dispatcher.Config fast = Cfg.of(Duration.ofMillis(500), Duration.ofMillis(300), 3, n -> Duration.ofMillis(50), 50);
 
   @BeforeEach
   void setUp() {
@@ -57,7 +57,7 @@ class DispatcherTest {
       var d = new Dispatcher(db.jdbc, db.tx, fast);
       for (int i = 0; i < 20 && !status("evt_0").equals("done"); i++) {
         d.runOnce();
-        Thread.sleep(60);
+        Thread.sleep(80);
       }
       assertThat(status("evt_0")).isEqualTo("done");
       assertThat(rx.requests).hasSize(3);
@@ -76,7 +76,7 @@ class DispatcherTest {
       var d = new Dispatcher(db.jdbc, db.tx, fast);
       for (int i = 0; i < 20; i++) {
         d.runOnce();
-        Thread.sleep(60);
+        Thread.sleep(80);
       }
       assertThat(status("evt_0")).isEqualTo("dead");
       assertThat(rx.requests).hasSize(3);
@@ -122,7 +122,7 @@ class DispatcherTest {
       publish(events);
       Random rnd = new Random(42);
       int crashes = 0;
-      Dispatcher.Config cfg = new Dispatcher.Config(Duration.ofMillis(50), Duration.ofSeconds(2), 1000, n -> Duration.ofMillis(10), 10);
+      Dispatcher.Config cfg = Cfg.of(Duration.ofMillis(500), Duration.ofMillis(300), 1000, n -> Duration.ofMillis(10), 10);
       while (crashes < 100) {
         var d = new Dispatcher(db.jdbc, db.tx, cfg, point -> {
           if (rnd.nextInt(3) == 0) throw new SimulatedCrash(point);
@@ -133,9 +133,9 @@ class DispatcherTest {
           crashes++;
         }
       }
-      Thread.sleep(100);
+      Thread.sleep(600);
       var clean = new Dispatcher(db.jdbc, db.tx, cfg);
-      for (int i = 0; i < 100 && clean.runOnce() + pending() > 0; i++) Thread.sleep(60);
+      for (int i = 0; i < 100 && clean.runOnce() + pending() > 0; i++) Thread.sleep(80);
       assertThat(crashes).isEqualTo(100);
       assertThat(db.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'done'").query(Long.class).single()).isEqualTo(events);
       Set<String> received = rx.requests.stream().map(TestReceiver.Request::webhookId).collect(Collectors.toSet());

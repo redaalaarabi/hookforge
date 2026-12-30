@@ -20,12 +20,14 @@ export interface Store<Tx> {
   transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   /** Returns false if (lane, seq) was already recorded. */
   insertReceived(tx: Tx, lane: string, seq: number, eventId: string): Promise<boolean>;
+  /** Stores version for the entity if it is higher than the stored one. Returns false when the stored version is equal or higher. */
+  advanceVersion(tx: Tx, entityId: string, version: number): Promise<boolean>;
   hasReceived(lane: string, seq: number): Promise<boolean>;
   saveCheckpoint(lane: string, highest: number, pending: Range[]): Promise<void>;
   loadCheckpoint(lane: string): Promise<{ highest: number; pending: Range[] } | undefined>;
 }
 
-export type Outcome = "processed" | "duplicate" | "checkpoint" | "bad_signature" | "bad_message";
+export type Outcome = "processed" | "duplicate" | "stale" | "checkpoint" | "bad_signature" | "bad_message";
 
 export class Receiver<Tx> {
   private store: Store<Tx>;
@@ -39,7 +41,7 @@ export class Receiver<Tx> {
   }
 
   /**
-   * "processed", "duplicate" and "checkpoint" mean reply 2xx; "bad_signature" 401; "bad_message" 400.
+   * "processed", "duplicate", "stale" and "checkpoint" mean reply 2xx; "bad_signature" 401; "bad_message" 400.
    * If the effect throws, nothing is recorded and the error propagates (reply 5xx).
    */
   async handle(headers: Record<string, string | undefined>, body: string, effect: (tx: Tx, m: Message) => Promise<void>): Promise<Outcome> {
@@ -58,6 +60,8 @@ export class Receiver<Tx> {
     const m: Message = { eventId: n.event_id, type: n.type, lane: n.lane, seq: n.seq, entityId: n.entity_id, entityVersion: n.entity_version, data: n.data };
     return this.store.transaction(async (tx) => {
       if (!(await this.store.insertReceived(tx, m.lane, m.seq, m.eventId))) return "duplicate" as const;
+      // A late or replayed request with an older entity version must not overwrite newer state.
+      if (!(await this.store.advanceVersion(tx, m.entityId, m.entityVersion))) return "stale" as const;
       await effect(tx, m);
       return "processed" as const;
     });
@@ -86,21 +90,30 @@ export class Receiver<Tx> {
   }
 }
 
+type MemTx = { received: Set<string>; versions: Map<string, number> };
+
 /** In-memory store. Rolls back by restoring a snapshot, which is enough to test the receiver logic. */
-export class MemoryStore implements Store<Set<string>> {
+export class MemoryStore implements Store<MemTx> {
   received = new Set<string>();
+  versions = new Map<string, number>();
   checkpoints = new Map<string, { highest: number; pending: Range[] }>();
 
-  async transaction<T>(fn: (tx: Set<string>) => Promise<T>): Promise<T> {
-    const tx = new Set(this.received);
+  async transaction<T>(fn: (tx: MemTx) => Promise<T>): Promise<T> {
+    const tx = { received: new Set(this.received), versions: new Map(this.versions) };
     const result = await fn(tx);
-    this.received = tx;
+    this.received = tx.received;
+    this.versions = tx.versions;
     return result;
   }
-  async insertReceived(tx: Set<string>, lane: string, seq: number): Promise<boolean> {
+  async insertReceived(tx: MemTx, lane: string, seq: number): Promise<boolean> {
     const k = `${lane}:${seq}`;
-    if (tx.has(k)) return false;
-    tx.add(k);
+    if (tx.received.has(k)) return false;
+    tx.received.add(k);
+    return true;
+  }
+  async advanceVersion(tx: MemTx, entityId: string, version: number): Promise<boolean> {
+    if ((tx.versions.get(entityId) ?? -Infinity) >= version) return false;
+    tx.versions.set(entityId, version);
     return true;
   }
   async hasReceived(lane: string, seq: number): Promise<boolean> {

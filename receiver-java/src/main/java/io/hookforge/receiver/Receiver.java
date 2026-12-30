@@ -27,7 +27,7 @@ public final class Receiver {
 
   public record Message(String eventId, String type, String lane, long seq, String entityId, long entityVersion, String dataJson) {}
 
-  public enum Outcome { PROCESSED, DUPLICATE, CHECKPOINT, BAD_SIGNATURE, BAD_MESSAGE }
+  public enum Outcome { PROCESSED, DUPLICATE, STALE, CHECKPOINT, BAD_SIGNATURE, BAD_MESSAGE }
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private final DataSource ds;
@@ -43,6 +43,7 @@ public final class Receiver {
   public void createTables() {
     try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
       st.execute("CREATE TABLE IF NOT EXISTS hookforge_received (lane text NOT NULL, seq bigint NOT NULL, event_id text NOT NULL, received_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (lane, seq))");
+      st.execute("CREATE TABLE IF NOT EXISTS hookforge_entity_version (entity_id text PRIMARY KEY, version bigint NOT NULL)");
       st.execute("CREATE TABLE IF NOT EXISTS hookforge_checkpoint (lane text PRIMARY KEY, highest bigint NOT NULL, pending text NOT NULL, received_at timestamptz NOT NULL DEFAULT now())");
     } catch (SQLException e) {
       throw new IllegalStateException(e);
@@ -50,7 +51,7 @@ public final class Receiver {
   }
 
   /**
-   * Maps to an HTTP status in your handler: PROCESSED, DUPLICATE and CHECKPOINT mean 2xx;
+   * Maps to an HTTP status in your handler: PROCESSED, DUPLICATE, STALE and CHECKPOINT mean 2xx;
    * BAD_SIGNATURE means 401; BAD_MESSAGE means 400. If the effect throws, nothing is recorded and the exception propagates (return 5xx).
    */
   public Outcome handle(Map<String, String> headers, String body, Effect effect) throws Exception {
@@ -81,9 +82,20 @@ public final class Receiver {
             return Outcome.DUPLICATE;
           }
         }
-        effect.apply(c, m);
+        // A late or replayed request with an older entity version must not overwrite newer state.
+        // The sequence number is still recorded, so the gap check treats it as received.
+        boolean fresh;
+        try (PreparedStatement ps = c.prepareStatement("""
+            INSERT INTO hookforge_entity_version (entity_id, version) VALUES (?, ?)
+            ON CONFLICT (entity_id) DO UPDATE SET version = EXCLUDED.version WHERE hookforge_entity_version.version < EXCLUDED.version
+            """)) {
+          ps.setString(1, m.entityId());
+          ps.setLong(2, m.entityVersion());
+          fresh = ps.executeUpdate() == 1;
+        }
+        if (fresh) effect.apply(c, m);
         c.commit();
-        return Outcome.PROCESSED;
+        return fresh ? Outcome.PROCESSED : Outcome.STALE;
       } catch (Exception e) {
         c.rollback();
         throw e;

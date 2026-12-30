@@ -19,7 +19,7 @@ public final class Replay {
 
   public List<Long> redeliver(String endpointId, long from, long to) {
     return jdbc.sql("""
-        UPDATE delivery SET status = 'ready', attempts = 0, next_attempt_at = now(), locked_until = NULL
+        UPDATE delivery SET status = 'ready', lane = 'replay', attempts = 0, next_attempt_at = now(), locked_until = NULL
         WHERE endpoint_id = ? AND seq BETWEEN ? AND ? AND status IN ('done', 'dead')
         RETURNING seq
         """).params(endpointId, from, to).query(Long.class).list();
