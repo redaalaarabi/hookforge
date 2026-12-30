@@ -1,313 +1,173 @@
 # hookforge
 
-Webhook delivery from a PostgreSQL outbox. The receiver can prove that nothing is missing, and a failing delivery blocks only the entity it belongs to. See [SPEC.md](SPEC.md) for the design.
+Webhook delivery from a PostgreSQL outbox. A receiver that uses the receiver library can find out which events it never processed, including the last ones sent, and ask for them again. In the default ordering mode, a failing delivery holds back only later events of the same entity. An endpoint whose requests keep failing is also paused as a whole by its circuit breaker.
 
-## What is built
+This is version 0.1.0. It is not published to Maven or npm, and it has not been used in production. [SPEC.md](SPEC.md) describes the problem, the design and the tests it was built against.
+
+## What is here
 
 | Part | Where |
 |---|---|
-| Outbox, relay (`FOR UPDATE SKIP LOCKED`), dispatcher with leases, retries, dead letters | `server/` |
-| Standard Webhooks signing (HMAC-SHA256, timestamp tolerance, secret rotation) | `receiver-java/.../Signing.java`, `receiver-ts/src/signing.ts` |
-| Gapless per-endpoint sequence from a locked counter row, assigned after subscription filtering | `Relay.java`, `V2__sequences.sql` |
-| Checkpoints (highest assigned plus pending ranges), receiver libraries, signed redelivery request | `Checkpoints.java`, `Receiver.java`, `receiver-ts/` |
-| Entity FIFO, endpoint FIFO, unordered; concurrency cap; circuit breaker; live, retry and replay lanes; replay rate limit | `Dispatcher.java` |
-| Entity version guard in the receivers | `Receiver.java`, `receiver-ts/src/receiver.ts` |
-| Monthly attempt partitions, retention purge | `Partitions.java`, `Retention.java` |
+| Outbox, relay (`FOR UPDATE SKIP LOCKED`), dispatcher with leases, retries and dead letters | `server/` |
+| [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) symmetric signing (HMAC-SHA256), timestamp tolerance, secret rotation | `receiver-java/.../Signing.java`, `receiver-ts/src/signing.ts` |
+| Per-endpoint sequence numbers without gaps, from a locked counter row, assigned after subscription filtering | `Relay.java`, `V2__sequences.sql` |
+| Checkpoints: highest sequence assigned plus the ranges still pending | `Checkpoints.java` |
+| Java receiver: records the sequence in the same transaction as your side effect, computes missing ranges, requests redelivery | `receiver-java/` |
+| TypeScript receiver: the same logic behind a storage interface that you implement | `receiver-ts/` |
+| Entity FIFO, endpoint FIFO or unordered; concurrency cap; circuit breaker; live, retry and replay queues; replay rate limit | `Dispatcher.java` |
+| Monthly partitions for attempt history | `Partitions.java` |
 | Order reconciliation against a fake payment provider | `server/.../orders/`, `demo/FakeProvider.java` |
-| Dashboard: endpoint health, gap timeline, dead letters, replay with preview | `dashboard/` (Next.js) |
+| Dashboard: endpoint health, open sequence ranges, dead letters, replay with preview | `dashboard/` (Next.js) |
+
+`HookforgeApplication` runs the relay, dispatcher, checkpoint sender and HTTP API against your database (`HOOKFORGE_DB_URL`, `HOOKFORGE_DB_USER`, `HOOKFORGE_DB_PASSWORD`, `HOOKFORGE_API_PORT`, `HOOKFORGE_ADMIN_TOKEN`). There is no HTTP API for creating endpoints or publishing events: use `Endpoints.create` and `Outbox.append` from Java, the latter inside your business transaction. No executable jar is packaged.
+
+## How it behaves
+
+**Delivery**
+
+- Delivery is at least once. A timeout can hide a success, so receivers see duplicates. The receiver libraries drop them by sequence number.
+- With the default settings a delivery is tried 8 times, with waits from 5 seconds up to 12 hours, then becomes a dead letter.
+- Five consecutive network errors, timeouts, 5xx, 408 or 429 responses open the endpoint's circuit for 30 seconds. Then one delivery is sent as a probe.
+
+**Ordering**
+
+- In entity and endpoint FIFO modes the sender has at most one request per (endpoint, entity) open, replays included. A request that runs past its lease can be sent again while the first is still open.
+- Replayed deliveries do not wait for the live queue, and the live queue does not wait for them beyond the one-request rule.
+- Arrival order is not guaranteed when a timed-out request lands late.
+- When a delivery becomes a dead letter, later events of its entity are sent. Replaying the dead letter afterwards does not overwrite newer state: the receiver records it and skips your side effect.
+- The receiver applies an event only if its `entity_version` is higher than the last one applied for that `entity_id`. Every event of an entity therefore needs a higher version than the one before, across all event types.
+- Order follows outbox ids. If two transactions for one entity commit in the opposite order to their ids, the older version can be skipped or the newer one applied first.
+
+**Finding what is missing**
+
+- Gaps are found only by receivers that use the library, and only up to the last checkpoint received. The application sends checkpoints every 30 seconds by default. Your code decides when to call `repair`.
+- A `2xx` response does not mean the receiver processed the event. A receiver that returns 200 and discards it is caught only by the checkpoint comparison.
+- Use one receiver database per endpoint. The library's tables are keyed by sequence number and entity, not by endpoint, so two endpoints sharing a database would discard each other's events as duplicates.
+- Events cannot be redelivered after retention removes them. A permanently dead endpoint never receives them.
+- Writes that bypass the outbox are not captured.
+
+## Requirements
+
+Java 25, Maven, Node 24. Everything was run on Linux x86_64 only. Tests, benchmarks and the demo use PostgreSQL 18 binaries downloaded as Maven dependencies. Those include x86_64 builds for Linux, Windows and macOS and no ARM builds. Docker is not used.
 
 ## Run the tests
 
 ```
-mvn -B verify                       # Java: embedded PostgreSQL 18, no Docker, no API keys
-(cd receiver-ts && npm ci && npm test)
+mvn -B verify
+(cd receiver-ts && npm ci && npm run typecheck && npm test)
 (cd dashboard && npm ci && npx playwright install chromium && npx playwright test)
 node scripts/results-table.mjs --check   # README tables match results/*.json
 ```
 
-PostgreSQL refuses to run as root. In a root shell, run Maven through `scripts/mvn-local.sh`.
+PostgreSQL refuses to run as root. In a root shell on Linux, use `scripts/mvn-local.sh` in place of `mvn`. For the Playwright tests and the scripts, also set `MVN` to that script and `JAVA_CMD` to `unshare -U --map-user=1000 --map-group=1000 <path to java>`.
 
-## One-command demo
+## Demo
 
 ```
 scripts/demo.sh
 ```
 
-This starts an embedded PostgreSQL 18, the relay, dispatcher and checkpoint sender, a receiver that acknowledges with 200 but silently drops about 5% of events and returns HTTP 500 for about 5%, and the dashboard at http://127.0.0.1:3000. It needs Java 25, Maven and Node 24. There is no Docker Compose file: Docker was not available where this was built, so a Compose setup could not be tested.
+It starts PostgreSQL, the sender, a receiver that acknowledges about 5% of events without processing them and fails about 5% of requests with HTTP 500, and the dashboard at http://127.0.0.1:3000. It uses ports 3000 and 18080. The backend log is `/tmp/hookforge-demo.log`.
 
-Verified: the backend half of the demo (`DemoMain`) ran for about 40 seconds and served the admin API. The dashboard against that backend is covered by the Playwright tests, which use a fixed data fixture. `scripts/demo.sh` itself, which also builds and starts the dashboard, was not run end to end.
+The demo API listens on all network interfaces with the token `demo-token`. Run it only on a machine where that is acceptable.
 
-## What it cannot guarantee
-
-- Exactly-once delivery over HTTP. A timeout can hide a success, so duplicates happen.
-- Arrival order when a timed-out request lands late.
-- Completeness checks for receivers that do not use the library.
-- Delivery after retention expires, or to a permanently dead endpoint.
-- Capture of writes that bypass the outbox.
-- That a `2xx` means the receiver processed the event. A receiver that returns 200 and discards the event is found only by the checkpoint.
-
-## Test status
-
-All of these ran in this environment and passed at the time of the last run. CI (`.github/workflows/ci.yml`) runs them on every push; see the pull request for the CI result.
-
-- Java: `mvn verify` over `receiver-java` and `server`.
-- TypeScript receiver: `npm test` in `receiver-ts`.
-- Dashboard: Playwright, including keyboard-only navigation and a keyboard-only replay.
-
-Crash tests are in-process fault injection (`DispatcherTest`) and, for the benchmark, real SIGKILL of a dispatcher OS process.
+The dashboard shows the sender's view: pending and dead sequence ranges. It cannot show events that a receiver acknowledged and discarded. Those appear only in the receiver's own missing list, and the demo receiver requests them again by itself.
 
 ## Benchmarks
 
-Generated from `results/*.json` by `scripts/results-table.mjs`. Do not edit the section by hand. Reproduce with `scripts/bench.sh all 3`.
+Every number below comes from `results/*.json`. The section is generated by `scripts/results-table.mjs`; manual edits are overwritten. Each result file records the commit, hardware and parameters of its run. `scripts/bench.sh all 3` reproduces them; it needs a clean git tree and takes a few hours.
 
-How this differs from the plan in SPEC.md:
+How the measurements differ from the plan in SPEC.md, and what they do not show:
 
-- No Docker Compose, no fixed CPU or memory limits, no Toxiproxy, no k6. Docker was not available. Load is generated by Java code in the same machine as PostgreSQL, receivers and dispatcher, so the processes compete for the same CPUs.
-- PostgreSQL 18 runs from embedded binaries with default settings.
-- The open-transaction test holds the transaction for 120 seconds, not the 15 minutes in SPEC.md.
-- The "drop the final N events" and "crash between commit and relay" criteria are covered by tests (`GapRepairTest.droppingTheFinalEventsIsDetectedByCheckpointAlone`, `OutboxRelayTest.eventCommittedBeforeRelayRunsIsNotLost`), not by benchmark files.
-- Fan-out in the ordering test commits all events first and then drains the backlog, so its latency numbers are queue times, not steady-state latency.
-- Latency is measured as the time from delivery row creation to the recorded successful attempt, on one clock.
-- In the hung-endpoint test the circuit breaker opens for the hung endpoint, so the result measures isolation by the cap and breaker together. The baseline run includes JVM warm-up, which can make its p99 larger than the hung run's.
+- There are no container CPU or memory limits, and no Docker Compose, Testcontainers, Toxiproxy or k6. Docker was not available. The load generator, receivers, dispatcher and PostgreSQL shared one machine and competed for the same CPUs.
+- PostgreSQL ran with its default settings.
+- Nothing was measured over a real network: all requests went over loopback.
+- Latency runs from the creation of the delivery row, at fan-out, to the recorded successful attempt. It does not include the time an event waited in the outbox.
+- The ordering test commits all events first and then drains the backlog, so its latencies are queue times.
+- In the hung-endpoint test the circuit breaker opens for the hung endpoint, so the result shows the concurrency cap and the breaker together.
+- The process-kill test runs one dispatcher process at a time. Two dispatchers sharing a database are covered by tests, not measured.
+- Dead tuple counts are PostgreSQL's estimates from `pg_stat_user_tables`. The two phases of the open-transaction test ran as separate processes.
 
 <!-- results:start -->
+All result files were measured at commit `none`.
+
+### Against the SPEC.md criteria
+
+| Test | Outcome | What the runs show |
+|---|---|---|
+| Kill the dispatcher process 100 times | Not run | No result file. |
+| Crash between commit and relay | Not run | No result file. |
+| Drop the final N events | Not run | No result file. |
+| Receiver returns 200 and discards 1% | Not run | No result file. |
+| Transactions commit out of order | Not run | No result file. |
+| One of 200 endpoints hangs | Not run | No result file. |
+| Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
+| Open REPEATABLE READ transaction under load | Not run | No result file. |
+| Replay 10,000 during live traffic | Not run | No result file. |
+
+### All measurements
+
 #### Kill the dispatcher process 100 times
 
-Source: `results/process-kill-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+Not run. No result file.
 
-Parameters: events = 10000; kills = 100; kill_signal = SIGKILL (Process.destroyForcibly); receiver_delay_ms = 20; lease_seconds = 3
+#### Crash between commit and relay
 
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| processes_killed | 100 | 100 | 100 | 100 | 100 to 100 |
-| deliveries_done_when_kills_ended | 7191 | 8066 | 6382 | 7191 | 6382 to 8066 |
-| deliveries_done_at_end | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
-| events_never_received | 0 | 0 | 0 | 0 | 0 to 0 |
-| requests_received | 10279 | 10248 | 10317 | 10279 | 10248 to 10317 |
-| unique_events_received | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
-| duplicate_requests | 279 | 248 | 317 | 279 | 248 to 317 |
-| duplicate_rate_percent | 2.79 | 2.48 | 3.17 | 2.79 | 2.48 to 3.17 |
+Not run. No result file.
+
+#### Drop the final N events
+
+Not run. No result file.
 
 #### Receiver returns 200 and discards 1%
 
-Source: `results/detection-time-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
-
-Parameters: publish_rate_per_second = 200; publish_seconds = 25; discard_percent = 1; checkpoint_interval_seconds = 1; repair_interval_seconds = 1; detection_time_definition = from the moment the receiver discards an event to the moment the receiver has stored the next checkpoint and computed it as missing
-
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| events_published | 5002 | 5002 | 5002 | 5002 | 5002 to 5002 |
-| events_discarded_silently | 53 | 54 | 51 | 53 | 51 to 54 |
-| discards_detected | 53 | 54 | 51 | 53 | 51 to 54 |
-| events_applied_at_end | 5002 | 5002 | 5002 | 5002 | 5002 to 5002 |
-| all_repaired | true | true | true |  |  |
-| detection_p50_ms | 629.08 | 498.74 | 570.54 | 570.54 | 498.74 to 629.08 |
-| detection_p95_ms | 971.13 | 979.84 | 939.71 | 971.13 | 939.71 to 979.84 |
-| detection_max_ms | 983.05 | 986.29 | 1004.09 | 986.29 | 983.05 to 1004.09 |
-| seconds_from_last_publish_to_all_applied | 1.2 | 1.2 | 1.2 | 1.2 | 1.2 to 1.2 |
+Not run. No result file.
 
 #### Transactions commit out of order
 
-Source: `results/out-of-order-commit-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
-
-Parameters: writer_threads = 16; events_per_writer = 500; random_delay_before_commit_ms = 0 to 20
-
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| events_committed | 8000 | 8000 | 8000 | 8000 | 8000 to 8000 |
-| cursor_reader_saw | 2715 | 2712 | 2711 | 2712 | 2711 to 2715 |
-| cursor_reader_lost | 5285 | 5288 | 5289 | 5288 | 5285 to 5289 |
-| relay_saw | 8000 | 8000 | 8000 | 8000 | 8000 to 8000 |
-| relay_lost | 0 | 0 | 0 | 0 | 0 to 0 |
+Not run. No result file.
 
 #### One of 200 endpoints hangs
 
-Source: `results/hung-endpoint-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
-
-Parameters: endpoints = 200; events_per_second = 300; seconds = 30; share_of_traffic_to_hung_endpoint_percent = 30; hang_seconds = 30; request_timeout_seconds = 10; circuit_breaker = default settings: opens after 5 consecutive failures
-
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| baseline.count | 6297 | 6247 | 6341 | 6297 | 6247 to 6341 |
-| baseline.p50_ms | 11.31 | 11.79 | 11.29 | 11.31 | 11.29 to 11.79 |
-| baseline.p95_ms | 16.96 | 17.09 | 16.53 | 16.96 | 16.53 to 17.09 |
-| baseline.p99_ms | 36.05 | 54.7 | 66.56 | 54.7 | 36.05 to 66.56 |
-| baseline.max_ms | 268.56 | 300.57 | 295.58 | 295.58 | 268.56 to 300.57 |
-| baseline.events_published | 9001 | 9002 | 9002 | 9002 | 9001 to 9002 |
-| baseline.healthy_deliveries | 6297 | 6247 | 6341 | 6297 | 6247 to 6341 |
-| baseline.healthy_deliveries_done | 6297 | 6247 | 6341 | 6297 | 6247 to 6341 |
-| baseline.hung_endpoint_deliveries_done | 2704 | 2755 | 2661 | 2704 | 2661 to 2755 |
-| baseline.hung_endpoint_circuit | closed | closed | closed |  |  |
-| with_hung_endpoint.count | 6298 | 6247 | 6341 | 6298 | 6247 to 6341 |
-| with_hung_endpoint.p50_ms | 14.55 | 14.34 | 13.94 | 14.34 | 13.94 to 14.55 |
-| with_hung_endpoint.p95_ms | 23.35 | 20.35 | 20.17 | 20.35 | 20.17 to 23.35 |
-| with_hung_endpoint.p99_ms | 28.87 | 22.87 | 22.54 | 22.87 | 22.54 to 28.87 |
-| with_hung_endpoint.max_ms | 36.3 | 30.27 | 31.83 | 31.83 | 30.27 to 36.3 |
-| with_hung_endpoint.events_published | 9002 | 9002 | 9002 | 9002 | 9002 to 9002 |
-| with_hung_endpoint.healthy_deliveries | 6298 | 6247 | 6341 | 6298 | 6247 to 6341 |
-| with_hung_endpoint.healthy_deliveries_done | 6298 | 6247 | 6341 | 6298 | 6247 to 6341 |
-| with_hung_endpoint.hung_endpoint_deliveries_done | 0 | 0 | 0 | 0 | 0 to 0 |
-| with_hung_endpoint.hung_endpoint_circuit | open or half-open | open or half-open | open or half-open |  |  |
-| healthy_p99_ratio_hung_over_baseline | 0.8 | 0.42 | 0.34 | 0.42 | 0.34 to 0.8 |
+Not run. No result file.
 
 #### Unordered, entity FIFO, endpoint FIFO
 
-Source: `results/ordering-modes-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
-
-Parameters: endpoints = 4; events = 5000; deliveries = 20000; entities = 500; receiver_delay_ms = 2; max_concurrency_per_endpoint = 8; method = all events are committed and fanned out first, then the dispatcher drains the backlog; latency is time from drain start to a successful attempt
-
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| none.deliveries_done | 20000 | 20000 | 20000 | 20000 | 20000 to 20000 |
-| none.seconds | 8.87 | 9.01 | 9.56 | 9.01 | 8.87 to 9.56 |
-| none.deliveries_per_second | 2255.43 | 2219.34 | 2092.01 | 2219.34 | 2092.01 to 2255.43 |
-| none.p99_ms | 8728.95 | 8885.59 | 9387.69 | 8885.59 | 8728.95 to 9387.69 |
-| none.p50_ms | 5708.02 | 5699.69 | 6296.44 | 5708.02 | 5699.69 to 6296.44 |
-| entity.deliveries_done | 20000 | 20000 | 20000 | 20000 | 20000 to 20000 |
-| entity.seconds | 29.98 | 30.83 | 29.94 | 29.98 | 29.94 to 30.83 |
-| entity.deliveries_per_second | 667.08 | 648.8 | 667.91 | 667.08 | 648.8 to 667.91 |
-| entity.p99_ms | 29816.13 | 30674.4 | 29768.22 | 29816.13 | 29768.22 to 30674.4 |
-| entity.p50_ms | 21229.42 | 21993.38 | 21144.32 | 21229.42 | 21144.32 to 21993.38 |
-| endpoint.deliveries_done | 20000 | 20000 | 20000 | 20000 | 20000 to 20000 |
-| endpoint.seconds | 60.28 | 60.13 | 57.42 | 60.13 | 57.42 to 60.28 |
-| endpoint.deliveries_per_second | 331.78 | 332.63 | 348.33 | 332.63 | 331.78 to 348.33 |
-| endpoint.p99_ms | 59854.72 | 59714.2 | 56999.83 | 59714.2 | 56999.83 to 59854.72 |
-| endpoint.p50_ms | 36531.93 | 36335.24 | 35511.08 | 36335.24 | 35511.08 to 36531.93 |
+Not run. No result file.
 
 #### Open REPEATABLE READ transaction under load
 
-Source: `results/long-snapshot-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
-
-Parameters: seconds_open_snapshot = 120; note = SPEC asks for 15 minutes; this run uses the duration above; endpoints = 10; events_per_second = 50; deliveries_per_second = 500
-
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| control.claim_round_p50_ms | 0.55 | 0.22 | 0.28 | 0.28 | 0.22 to 0.55 |
-| control.claim_round_p99_ms | 10.29 | 9.55 | 28.51 | 10.29 | 9.55 to 28.51 |
-| control.claim_rounds | 19928 | 21689 | 18703 | 19928 | 18703 to 21689 |
-| control.delivery_latency.count | 60010 | 60010 | 60010 | 60010 | 60010 to 60010 |
-| control.delivery_latency.p50_ms | 14.59 | 13.88 | 16.02 | 14.59 | 13.88 to 16.02 |
-| control.delivery_latency.p95_ms | 21.65 | 20.85 | 72.69 | 21.65 | 20.85 to 72.69 |
-| control.delivery_latency.p99_ms | 30.48 | 32.95 | 97.54 | 32.95 | 30.48 to 97.54 |
-| control.delivery_latency.max_ms | 331.12 | 410.24 | 341.94 | 341.94 | 331.12 to 410.24 |
-| control.table_delivery.dead_tuples | 282 | 121 | 292 | 282 | 121 to 292 |
-| control.table_delivery.live_tuples | 60253 | 60280 | 60015 | 60253 | 60015 to 60280 |
-| control.table_delivery.total_size_bytes | 39575552 | 36388864 | 39190528 | 39190528 | 36388864 to 39575552 |
-| control.table_delivery.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
-| control.table_outbox.dead_tuples | 37 | 41 | 66 | 41 | 37 to 66 |
-| control.table_outbox.live_tuples | 6039 | 6026 | 6011 | 6026 | 6011 to 6039 |
-| control.table_outbox.total_size_bytes | 1286144 | 1310720 | 1351680 | 1310720 | 1286144 to 1351680 |
-| control.table_outbox.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
-| control.table_attempt_default.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
-| control.table_attempt_default.live_tuples | 59978 | 59997 | 60125 | 59997 | 59978 to 60125 |
-| control.table_attempt_default.total_size_bytes | 6225920 | 6078464 | 6209536 | 6209536 | 6078464 to 6225920 |
-| control.table_attempt_default.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
-| control.table_endpoint.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
-| control.table_endpoint.live_tuples | 10 | 10 | 10 | 10 | 10 to 10 |
-| control.table_endpoint.total_size_bytes | 32768 | 32768 | 32768 | 32768 | 32768 to 32768 |
-| control.table_endpoint.autovacuum_runs | 0 | 0 | 0 | 0 | 0 to 0 |
-| control.table_sequence_counter.dead_tuples | 130 | 130 | 130 | 130 | 130 to 130 |
-| control.table_sequence_counter.live_tuples | 10 | 10 | 10 | 10 | 10 to 10 |
-| control.table_sequence_counter.total_size_bytes | 65536 | 65536 | 65536 | 65536 | 65536 to 65536 |
-| control.table_sequence_counter.autovacuum_runs | 2 | 2 | 1 | 2 | 1 to 2 |
-| with_open_repeatable_read_transaction.claim_round_p50_ms | 10.9 | 15.86 | 11.82 | 11.82 | 10.9 to 15.86 |
-| with_open_repeatable_read_transaction.claim_round_p99_ms | 126.75 | 127.59 | 131.46 | 127.59 | 126.75 to 131.46 |
-| with_open_repeatable_read_transaction.claim_rounds | 4664 | 4276 | 4611 | 4611 | 4276 to 4664 |
-| with_open_repeatable_read_transaction.delivery_latency.count | 60010 | 54152 | 60020 | 60010 | 54152 to 60020 |
-| with_open_repeatable_read_transaction.delivery_latency.p50_ms | 178.97 | 148.06 | 199.83 | 178.97 | 148.06 to 199.83 |
-| with_open_repeatable_read_transaction.delivery_latency.p95_ms | 326.71 | 2619.96 | 400.51 | 400.51 | 326.71 to 2619.96 |
-| with_open_repeatable_read_transaction.delivery_latency.p99_ms | 463.46 | 27256.95 | 517.07 | 517.07 | 463.46 to 27256.95 |
-| with_open_repeatable_read_transaction.delivery_latency.max_ms | 782.88 | 51208.09 | 1050.52 | 1050.52 | 782.88 to 51208.09 |
-| with_open_repeatable_read_transaction.table_delivery.dead_tuples | 119862 | 108026 | 120128 | 119862 | 108026 to 120128 |
-| with_open_repeatable_read_transaction.table_delivery.live_tuples | 59709 | 60161 | 59623 | 59709 | 59623 to 60161 |
-| with_open_repeatable_read_transaction.table_delivery.total_size_bytes | 77381632 | 73007104 | 77406208 | 77381632 | 73007104 to 77406208 |
-| with_open_repeatable_read_transaction.table_delivery.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
-| with_open_repeatable_read_transaction.table_outbox.dead_tuples | 5986 | 6036 | 5978 | 5986 | 5978 to 6036 |
-| with_open_repeatable_read_transaction.table_outbox.live_tuples | 6021 | 6002 | 6011 | 6011 | 6002 to 6021 |
-| with_open_repeatable_read_transaction.table_outbox.total_size_bytes | 2154496 | 2105344 | 2162688 | 2154496 | 2105344 to 2162688 |
-| with_open_repeatable_read_transaction.table_outbox.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
-| with_open_repeatable_read_transaction.table_attempt_default.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_attempt_default.live_tuples | 59907 | 54168 | 59955 | 59907 | 54168 to 59955 |
-| with_open_repeatable_read_transaction.table_attempt_default.total_size_bytes | 6103040 | 5570560 | 6152192 | 6103040 | 5570560 to 6152192 |
-| with_open_repeatable_read_transaction.table_attempt_default.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
-| with_open_repeatable_read_transaction.table_endpoint.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_endpoint.live_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_endpoint.total_size_bytes | 32768 | 32768 | 32768 | 32768 | 32768 to 32768 |
-| with_open_repeatable_read_transaction.table_endpoint.autovacuum_runs | 0 | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_sequence_counter.dead_tuples | 60050 | 60090 | 60090 | 60090 | 60050 to 60090 |
-| with_open_repeatable_read_transaction.table_sequence_counter.live_tuples | 10 | 10 | 10 | 10 | 10 to 10 |
-| with_open_repeatable_read_transaction.table_sequence_counter.total_size_bytes | 3235840 | 3235840 | 3235840 | 3235840 | 3235840 to 3235840 |
-| with_open_repeatable_read_transaction.table_sequence_counter.autovacuum_runs | 2 | 2 | 2 | 2 | 2 to 2 |
+Not run. No result file.
 
 #### Replay 10,000 during live traffic
 
-Source: `results/replay-live-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
-
-Parameters: seeded_events = 10000; entities = 500; live_events_per_second = 100; baseline_seconds = 30; seconds_with_replay_running = 40; replay_rate_limit_per_second = 500; seed_phase_discard_percent = 10
-
-| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
-|---|---|---|---|---|---|
-| replay_queued | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
-| live_without_replay.count | 3000 | 3000 | 3001 | 3000 | 3000 to 3001 |
-| live_without_replay.p50_ms | 7.06 | 7.17 | 7.26 | 7.17 | 7.06 to 7.26 |
-| live_without_replay.p95_ms | 10.3 | 10.22 | 10.24 | 10.24 | 10.22 to 10.3 |
-| live_without_replay.p99_ms | 11.66 | 11.95 | 11.22 | 11.66 | 11.22 to 11.95 |
-| live_without_replay.max_ms | 14.93 | 16.95 | 23.69 | 16.95 | 14.93 to 23.69 |
-| live_during_replay.count | 3999 | 4000 | 4000 | 4000 | 3999 to 4000 |
-| live_during_replay.p50_ms | 8.87 | 8.41 | 8.82 | 8.82 | 8.41 to 8.87 |
-| live_during_replay.p95_ms | 26.54 | 23.13 | 21.33 | 23.13 | 21.33 to 26.54 |
-| live_during_replay.p99_ms | 30.52 | 30.73 | 24.36 | 30.52 | 24.36 to 30.73 |
-| live_during_replay.max_ms | 40.08 | 39.46 | 39.98 | 39.98 | 39.46 to 40.08 |
-| live_p99_change_ms | 18.86 | 18.78 | 13.14 | 18.78 | 13.14 to 18.86 |
-| seconds_until_replay_and_live_backlog_empty | 40.32 | 40.33 | 40.32 | 40.32 | 40.32 to 40.33 |
-| receiver_outcomes_after_seed.STALE | 1025 | 1008 | 1005 | 1008 | 1005 to 1025 |
-| receiver_outcomes_after_seed.DUPLICATE | 8975 | 8992 | 8995 | 8992 | 8975 to 8995 |
-| receiver_outcomes_after_seed.PROCESSED | 7003 | 7004 | 7004 | 7004 | 7003 to 7004 |
-| stale_overwrites | 0 | 0 | 0 | 0 | 0 to 0 |
-| entities_whose_final_version_differs_from_newest_published | 0 | 0 | 0 | 0 | 0 to 0 |
+Not run. No result file.
 
 <!-- results:end -->
 
-## Reading the results against SPEC.md
+## Limits
 
-Numbers below are copied from the tables above.
+**Security**
 
-| Criterion | Outcome in these runs |
-|---|---|
-| Kill the dispatcher 100 times, 0 events lost | 0 events never received in all 3 runs. Duplicate rate 2.48 to 3.17 percent. |
-| Crash between commit and relay, 0 lost | Covered by a test, not a benchmark file. |
-| Receiver returns 200 and discards 1%, all detected and repaired | All discarded events detected and repaired in all 3 runs. Detection p95 939.71 to 979.84 ms with a 1 second checkpoint interval. |
-| Drop the final N events | Covered by a test, not a benchmark file. |
-| Out-of-order commits: a cursor loses rows, this design loses none | Cursor reader lost 5285 to 5289 of 8000; relay lost 0. The 16 writers and 0 to 20 ms commit delay are an extreme setting. |
-| 1 of 200 endpoints hangs, healthy p99 at most 2x baseline | Ratio 0.34 to 0.8 across 3 runs, so the criterion holds here. The ratio is below 1 because the baseline p99 contains warm-up outliers; do not read it as a speed-up. |
-| Unordered vs entity FIFO vs endpoint FIFO | Median 2219.34, 667.08 and 332.63 deliveries per second. Entity FIFO costs about a third of the unordered rate at this backlog. |
-| Open REPEATABLE READ transaction | With the open transaction, delivery dead tuples were 108026 to 120128 against 121 to 292 in the control, and claim round p99 was 126.75 to 131.46 ms against 9.55 to 28.51 ms. Run 2 had a delivery p99 of 27256.95 ms, far from the other two runs (463.46 and 517.07 ms). The test lasted 120 seconds, not 15 minutes. `sequence_counter`, a hot row per endpoint, collected about 60000 dead tuples with the transaction open. |
-| Replay 10,000 during live traffic, 0 stale overwrites | 0 stale overwrites and 0 entities with a wrong final version in all 3 runs. Live p99 rose by 13.14 to 18.86 ms. The "seconds until backlog empty" row equals the live publishing window, so it does not show how long the replay alone took. |
+- The dashboard has no login. Anyone who can reach it can replay deliveries, so it needs network or proxy authentication in front of it.
+- The API speaks plain HTTP and listens on all interfaces.
+- Endpoint URLs are not validated. Register only URLs you trust, because the sender will call internal addresses too.
+- Signing secrets are stored in the database in plain text.
 
-## Review findings
+**Operation**
 
-A self-review against SPEC.md found three defects. Each has a failing test in `ReviewTest` that was committed before the fix.
+- Nothing schedules `Retention.purge`, so finished rows accumulate until you call it.
+- Nothing schedules the reconciler. It is a class exercised by tests against the fake provider, whose webhooks are an in-process callback, not HTTP. It uses one clock for its windows, so provider clock skew larger than the overlap can hide a payment.
+- The migrations create tables in your database with plain names: `endpoint`, `outbox`, `delivery`, `attempt`, `sequence_counter` and `orders`.
 
-- Two relays could deadlock on sequence counter rows when events went to different endpoint subsets. The relay now locks all counter rows in id order at the start of each batch. This serializes sequence assignment across relays.
-- A receiver could ask for redelivery of an unbounded range. Signed requests now allow at most 100 ranges and 10,000 sequences.
-- The API read request bodies of any size. Bodies over 1,000,000 bytes now get HTTP 413.
+**Scale**
 
-Checked and no defect found (tests pass): gapless sequence under rollback and four concurrent relays; late commits are not skipped; one request in flight per entity and version order with two dispatcher instances on one database; signatures bind id, timestamp and body; redelivery ignores deliveries that are still pending.
+- Only one relay assigns sequence numbers at a time.
+- In entity FIFO mode each claim reads all pending rows of the endpoint, so its cost grows with that endpoint's backlog.
+- Checkpoints are sent to endpoints one after another, so slow endpoints delay the others.
+- `Receiver.missing` checks every sequence number up to the highest assigned on each call.
+- The replay rate limit applies per dispatcher instance.
 
-The benchmark result files were produced before these three fixes (the relay change affects only sequence assignment). They have not been re-run.
+**Receivers**
 
-## Known limits and what is left
-
-- The dashboard has no login. The admin token stays on the Next.js server, but anyone who can reach the dashboard can preview and run replays. Put it behind network or proxy authentication.
-- Entity ordering follows outbox id order as fanned out. If two transactions for the same entity commit out of id order, the receiver may see the newer version first and skip the older one as stale.
-- `Receiver.missing` scans every sequence up to the highest assigned each time it is called.
-- The reconciler uses one clock for window boundaries; provider clock skew beyond the overlap can hide a payment.
-- The "crash between commit and relay" and "drop the final N events" criteria have tests but no result files.
-
-- Receivers: the TypeScript receiver has an in-memory store only. There is no Postgres adapter for it.
-- Entity FIFO claiming checks each candidate for an earlier pending event of the same entity. Its cost grows with the pending backlog; the ordering table above shows the measured throughput against unordered mode at one backlog size only.
-- The replay rate limit is per dispatcher instance, not shared.
-- Provider-to-merchant webhooks in the reconciliation tests are an in-process callback, not HTTP.
-- `Retention.purge` and partition creation exist and are tested, but nothing schedules the purge.
-- Secrets are stored in the database in plain text.
-- Not measured: the 15-minute open-transaction run, anything under container limits, behaviour with several dispatcher instances beyond the process-kill test.
+- The TypeScript package includes only an in-memory store, for tests, and no HTTP client for redelivery requests. You supply both.
