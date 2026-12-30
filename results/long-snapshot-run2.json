@@ -1,0 +1,107 @@
+{
+  "scenario" : "long-snapshot",
+  "run" : 2,
+  "finished_at" : "2026-12-30T08:30:34.821673096Z",
+  "hardware" : {
+    "cpus_visible_to_jvm" : 8,
+    "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
+    "memory_total" : "32317648 kB",
+    "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
+    "java" : "Amazon.com Inc. 25.0.5.1",
+    "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
+    "container_limits" : "none: Docker is not available in the benchmark environment, so no fixed CPU or memory limits were applied"
+  },
+  "params" : {
+    "seconds_open_snapshot" : 120,
+    "note" : "SPEC asks for 15 minutes; this run uses the duration above",
+    "endpoints" : 10,
+    "events_per_second" : 50,
+    "deliveries_per_second" : 500
+  },
+  "metrics" : {
+    "control" : {
+      "claim_round_p50_ms" : 0.22,
+      "claim_round_p99_ms" : 9.55,
+      "claim_rounds" : 21689,
+      "delivery_latency" : {
+        "count" : 60010,
+        "p50_ms" : 13.88,
+        "p95_ms" : 20.85,
+        "p99_ms" : 32.95,
+        "max_ms" : 410.24
+      },
+      "table_delivery" : {
+        "dead_tuples" : 121,
+        "live_tuples" : 60280,
+        "total_size_bytes" : 36388864,
+        "autovacuum_runs" : 2
+      },
+      "table_outbox" : {
+        "dead_tuples" : 41,
+        "live_tuples" : 6026,
+        "total_size_bytes" : 1310720,
+        "autovacuum_runs" : 2
+      },
+      "table_attempt_default" : {
+        "dead_tuples" : 0,
+        "live_tuples" : 59997,
+        "total_size_bytes" : 6078464,
+        "autovacuum_runs" : 2
+      },
+      "table_endpoint" : {
+        "dead_tuples" : 0,
+        "live_tuples" : 10,
+        "total_size_bytes" : 32768,
+        "autovacuum_runs" : 0
+      },
+      "table_sequence_counter" : {
+        "dead_tuples" : 130,
+        "live_tuples" : 10,
+        "total_size_bytes" : 65536,
+        "autovacuum_runs" : 2
+      }
+    },
+    "with_open_repeatable_read_transaction" : {
+      "claim_round_p50_ms" : 15.86,
+      "claim_round_p99_ms" : 127.59,
+      "claim_rounds" : 4276,
+      "delivery_latency" : {
+        "count" : 54152,
+        "p50_ms" : 148.06,
+        "p95_ms" : 2619.96,
+        "p99_ms" : 27256.95,
+        "max_ms" : 51208.09
+      },
+      "table_delivery" : {
+        "dead_tuples" : 108026,
+        "live_tuples" : 60161,
+        "total_size_bytes" : 73007104,
+        "autovacuum_runs" : 2
+      },
+      "table_outbox" : {
+        "dead_tuples" : 6036,
+        "live_tuples" : 6002,
+        "total_size_bytes" : 2105344,
+        "autovacuum_runs" : 2
+      },
+      "table_attempt_default" : {
+        "dead_tuples" : 0,
+        "live_tuples" : 54168,
+        "total_size_bytes" : 5570560,
+        "autovacuum_runs" : 2
+      },
+      "table_endpoint" : {
+        "dead_tuples" : 0,
+        "live_tuples" : 0,
+        "total_size_bytes" : 32768,
+        "autovacuum_runs" : 0
+      },
+      "table_sequence_counter" : {
+        "dead_tuples" : 60090,
+        "live_tuples" : 10,
+        "total_size_bytes" : 3235840,
+        "autovacuum_runs" : 2
+      }
+    }
+  }
+}
