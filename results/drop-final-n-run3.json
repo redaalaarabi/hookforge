@@ -1,0 +1,55 @@
+{
+  "scenario" : "drop-final-n",
+  "run" : 3,
+  "commit" : "473fef6fb711c82264f955546414b2727c06fb6a",
+  "finished_at" : "2026-12-30T09:53:24.084924832Z",
+  "hardware" : {
+    "cpus_visible_to_jvm" : 8,
+    "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
+    "memory_total" : "32317648 kB",
+    "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
+    "java" : "Amazon.com Inc. 25.0.5.1",
+    "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
+    "container_limits" : "none: Docker is not available in the benchmark environment, so no fixed CPU or memory limits were applied"
+  },
+  "params" : {
+    "events_per_case" : 1000,
+    "final_events_discarded" : "1, 10 and 100",
+    "events_published_after_the_discarded_ones" : 0
+  },
+  "metrics" : {
+    "final_1" : {
+      "events_published" : 1000,
+      "events_discarded" : 1,
+      "applied_before_checkpoint" : 999,
+      "missing_reported_before_checkpoint" : 0,
+      "checkpoint_send_and_compute_ms" : 8.28,
+      "discarded_events_reported_missing_after_one_checkpoint" : 1,
+      "false_positives" : 0,
+      "applied_after_repair" : 1000,
+      "missing_after_repair" : 0
+    },
+    "final_10" : {
+      "events_published" : 1000,
+      "events_discarded" : 10,
+      "applied_before_checkpoint" : 990,
+      "missing_reported_before_checkpoint" : 0,
+      "checkpoint_send_and_compute_ms" : 5.85,
+      "discarded_events_reported_missing_after_one_checkpoint" : 10,
+      "false_positives" : 0,
+      "applied_after_repair" : 1000,
+      "missing_after_repair" : 0
+    },
+    "final_100" : {
+      "events_published" : 1000,
+      "events_discarded" : 100,
+      "applied_before_checkpoint" : 900,
+      "missing_reported_before_checkpoint" : 0,
+      "checkpoint_send_and_compute_ms" : 4.51,
+      "discarded_events_reported_missing_after_one_checkpoint" : 100,
+      "false_positives" : 0,
+      "applied_after_repair" : 1000,
+      "missing_after_repair" : 0
+    }
+  }
+}

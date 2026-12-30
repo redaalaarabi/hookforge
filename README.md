@@ -97,7 +97,7 @@ All result files were measured at commit `473fef6fb711c82264f955546414b2727c06fb
 |---|---|---|
 | Kill the dispatcher process 100 times | Not run | No result file. |
 | Crash between commit and relay | Met | Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
-| Drop the final N events | Not run | No result file. |
+| Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
 | Receiver returns 200 and discards 1% | Not run | No result file. |
 | Transactions commit out of order | Not run | No result file. |
 | One of 200 endpoints hangs | Not run | No result file. |
@@ -131,7 +131,39 @@ Parameters: rounds = 30; events_committed_per_round = 500; endpoints = 4; relay_
 
 #### Drop the final N events
 
-Not run. No result file.
+Source: `results/drop-final-n-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: events_per_case = 1000; final_events_discarded = 1, 10 and 100; events_published_after_the_discarded_ones = 0
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| final_1.events_published | 1000 | 1000 | 1000 | 1000 | 1000 to 1000 |
+| final_1.events_discarded | 1 | 1 | 1 | 1 | 1 to 1 |
+| final_1.applied_before_checkpoint | 999 | 999 | 999 | 999 | 999 to 999 |
+| final_1.missing_reported_before_checkpoint | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_1.checkpoint_send_and_compute_ms | 8.15 | 10.12 | 8.28 | 8.28 | 8.15 to 10.12 |
+| final_1.discarded_events_reported_missing_after_one_checkpoint | 1 | 1 | 1 | 1 | 1 to 1 |
+| final_1.false_positives | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_1.applied_after_repair | 1000 | 1000 | 1000 | 1000 | 1000 to 1000 |
+| final_1.missing_after_repair | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_10.events_published | 1000 | 1000 | 1000 | 1000 | 1000 to 1000 |
+| final_10.events_discarded | 10 | 10 | 10 | 10 | 10 to 10 |
+| final_10.applied_before_checkpoint | 990 | 990 | 990 | 990 | 990 to 990 |
+| final_10.missing_reported_before_checkpoint | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_10.checkpoint_send_and_compute_ms | 5.14 | 5.03 | 5.85 | 5.14 | 5.03 to 5.85 |
+| final_10.discarded_events_reported_missing_after_one_checkpoint | 10 | 10 | 10 | 10 | 10 to 10 |
+| final_10.false_positives | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_10.applied_after_repair | 1000 | 1000 | 1000 | 1000 | 1000 to 1000 |
+| final_10.missing_after_repair | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_100.events_published | 1000 | 1000 | 1000 | 1000 | 1000 to 1000 |
+| final_100.events_discarded | 100 | 100 | 100 | 100 | 100 to 100 |
+| final_100.applied_before_checkpoint | 900 | 900 | 900 | 900 | 900 to 900 |
+| final_100.missing_reported_before_checkpoint | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_100.checkpoint_send_and_compute_ms | 4.36 | 4 | 4.51 | 4.36 | 4 to 4.51 |
+| final_100.discarded_events_reported_missing_after_one_checkpoint | 100 | 100 | 100 | 100 | 100 to 100 |
+| final_100.false_positives | 0 | 0 | 0 | 0 | 0 to 0 |
+| final_100.applied_after_repair | 1000 | 1000 | 1000 | 1000 | 1000 to 1000 |
+| final_100.missing_after_repair | 0 | 0 | 0 | 0 | 0 to 0 |
 
 #### Receiver returns 200 and discards 1%
 
