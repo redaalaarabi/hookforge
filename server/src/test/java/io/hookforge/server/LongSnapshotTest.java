@@ -129,6 +129,37 @@ class LongSnapshotTest {
     }
   }
 
+  /**
+   * Autovacuum analyzes while the queue is empty, so the planner believes the partial indexes on pending rows are
+   * tiny. Under a snapshot they are not: they hold an entry for every finished delivery. No statement may pick one
+   * for a lookup it does not narrow.
+   */
+  @Test
+  void costStaysFlatWhenStatisticsSayTheQueueIsEmpty() throws Exception {
+    db.jdbc.sql("ALTER TABLE delivery SET (autovacuum_enabled = false)").update();
+    db.jdbc.sql("ALTER TABLE outbox SET (autovacuum_enabled = false)").update();
+    try (var s = new System2()) {
+      s.publish(100, null);
+      s.deliverEverything();
+      db.jdbc.sql("ANALYZE").update();
+      Cost before = s.measure();
+      s.deliverEverything();
+      try (Connection snapshot = openSnapshot(db)) {
+        for (int i = 0; i < EVENTS / 100; i++) {
+          s.publish(100, null);
+          s.deliverEverything();
+        }
+        db.jdbc.sql("ANALYZE").update();
+        Cost after = s.measure();
+        System.out.println("long-snapshot test after ANALYZE: pages per relay run " + before.relay() + " -> " + after.relay()
+            + ", per claim " + before.claim() + " -> " + after.claim());
+        snapshot.rollback();
+        assertThat(after.relay()).isLessThan(2 * before.relay() + 100);
+        assertThat(after.claim()).isLessThan(2 * before.claim() + 100);
+      }
+    }
+  }
+
   /** One entity keeps failing, so its later events stay pending while everything else is delivered. */
   @Test
   void costStaysFlatWhenAFailingEntityHasEventsWaiting() throws Exception {
