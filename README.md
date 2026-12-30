@@ -45,6 +45,7 @@ The version is 0.1.0 and no packages are published. [SPEC.md](SPEC.md) describes
 
 - Gaps are found only by receivers that use the library, and only up to the last checkpoint received. The application sends checkpoints every 30 seconds by default. Your code decides when to call `repair`.
 - A `2xx` response does not mean the receiver processed the event. A receiver that returns 200 and discards it is caught only by the checkpoint comparison.
+- Each endpoint has one sequence, numbered in the `live` lane. Retries and replays keep the original number.
 - Use one receiver database per endpoint. The library's tables are keyed by sequence number and entity, not by endpoint, so two endpoints sharing a database would discard each other's events as duplicates.
 - Events cannot be redelivered after retention removes them. A permanently dead endpoint never receives them.
 - Writes that bypass the outbox are not captured.
@@ -371,7 +372,7 @@ Parameters: seeded_events = 10000; entities = 500; live_events_per_second = 100;
 
 **Security**
 
-- The dashboard has no login. Anyone who can reach it can replay deliveries, so it needs network or proxy authentication in front of it.
+- The dashboard has no login and does not check where a request comes from. Anyone who can reach it can replay deliveries, and so can a web page open in that person's browser. It needs authentication and cross-site request protection in front of it.
 - The API speaks plain HTTP and listens on all interfaces.
 - Endpoint URLs are not validated. Register only URLs you trust, because the sender will call internal addresses too.
 - Signing secrets are stored in the database in plain text.
