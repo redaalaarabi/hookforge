@@ -284,7 +284,25 @@ Numbers below are copied from the tables above.
 | Open REPEATABLE READ transaction | With the open transaction, delivery dead tuples were 108026 to 120128 against 121 to 292 in the control, and claim round p99 was 126.75 to 131.46 ms against 9.55 to 28.51 ms. Run 2 had a delivery p99 of 27256.95 ms, far from the other two runs (463.46 and 517.07 ms). The test lasted 120 seconds, not 15 minutes. `sequence_counter`, a hot row per endpoint, collected about 60000 dead tuples with the transaction open. |
 | Replay 10,000 during live traffic, 0 stale overwrites | 0 stale overwrites and 0 entities with a wrong final version in all 3 runs. Live p99 rose by 13.14 to 18.86 ms. The "seconds until backlog empty" row equals the live publishing window, so it does not show how long the replay alone took. |
 
+## Review findings
+
+A self-review against SPEC.md found three defects. Each has a failing test in `ReviewTest` that was committed before the fix.
+
+- Two relays could deadlock on sequence counter rows when events went to different endpoint subsets. The relay now locks all counter rows in id order at the start of each batch. This serializes sequence assignment across relays.
+- A receiver could ask for redelivery of an unbounded range. Signed requests now allow at most 100 ranges and 10,000 sequences.
+- The API read request bodies of any size. Bodies over 1,000,000 bytes now get HTTP 413.
+
+Checked and no defect found (tests pass): gapless sequence under rollback and four concurrent relays; late commits are not skipped; one request in flight per entity and version order with two dispatcher instances on one database; signatures bind id, timestamp and body; redelivery ignores deliveries that are still pending.
+
+The benchmark result files were produced before these three fixes (the relay change affects only sequence assignment). They have not been re-run.
+
 ## Known limits and what is left
+
+- The dashboard has no login. The admin token stays on the Next.js server, but anyone who can reach the dashboard can preview and run replays. Put it behind network or proxy authentication.
+- Entity ordering follows outbox id order as fanned out. If two transactions for the same entity commit out of id order, the receiver may see the newer version first and skip the older one as stale.
+- `Receiver.missing` scans every sequence up to the highest assigned each time it is called.
+- The reconciler uses one clock for window boundaries; provider clock skew beyond the overlap can hide a payment.
+- The "crash between commit and relay" and "drop the final N events" criteria have tests but no result files.
 
 - Receivers: the TypeScript receiver has an in-memory store only. There is no Postgres adapter for it.
 - Entity FIFO claiming checks each candidate for an earlier pending event of the same entity. Its cost grows with the pending backlog; the ordering table above shows the measured throughput against unordered mode at one backlog size only.
