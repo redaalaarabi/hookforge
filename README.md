@@ -102,7 +102,7 @@ All result files were measured at commit `6cfedd6e9318045888502ee16d542b39377146
 | Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 947.29 to 982.97 ms with a 1 s checkpoint interval. |
 | Transactions commit out of order | Met | A reader polling by `id > last_seen` lost 5185 to 5273 of 8000 events. The relay lost 0. |
 | One of 200 endpoints hangs | Met | Healthy p99 with the hung endpoint divided by baseline p99: 1.21 to 1.41 (limit 2). |
-| Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
+| Unordered, entity FIFO, endpoint FIFO | Measured | Median deliveries per second: unordered 2381.18, entity FIFO 1642.25, endpoint FIFO 370.35. Median p99 (queue time while draining a backlog): 8237.64, 12056.32 and 53592.16 ms. |
 | Open REPEATABLE READ transaction under load | Not run | No result file. |
 | Replay 10,000 during live traffic | Not run | No result file. |
 
@@ -244,7 +244,27 @@ Parameters: endpoints = 200; events_per_second = 300; seconds = 30; share_of_tra
 
 #### Unordered, entity FIFO, endpoint FIFO
 
-Not run. No result file.
+Source: `results/ordering-modes-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317648 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: endpoints = 4; events = 5000; deliveries = 20000; entities = 500; receiver_delay_ms = 2; max_concurrency_per_endpoint = 8; method = all events are committed and fanned out first, then the dispatcher drains the backlog; latency is time from drain start to a successful attempt; warm_up = one unordered pass, discarded
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| none.deliveries_done | 20000 | 20000 | 20000 | 20000 | 20000 to 20000 |
+| none.seconds | 8.09 | 8.56 | 8.4 | 8.4 | 8.09 to 8.56 |
+| none.deliveries_per_second | 2473.1 | 2337.18 | 2381.18 | 2381.18 | 2337.18 to 2473.1 |
+| none.p99_ms | 7911.98 | 8392.52 | 8237.64 | 8237.64 | 7911.98 to 8392.52 |
+| none.p50_ms | 4758.24 | 5033.39 | 4878.81 | 4878.81 | 4758.24 to 5033.39 |
+| entity.deliveries_done | 20000 | 20000 | 20000 | 20000 | 20000 to 20000 |
+| entity.seconds | 11.79 | 12.54 | 12.18 | 12.18 | 11.79 to 12.54 |
+| entity.deliveries_per_second | 1696.14 | 1594.56 | 1642.25 | 1642.25 | 1594.56 to 1696.14 |
+| entity.p99_ms | 11671.63 | 12368.19 | 12056.32 | 12056.32 | 11671.63 to 12368.19 |
+| entity.p50_ms | 7292.9 | 7750.68 | 7527.06 | 7527.06 | 7292.9 to 7750.68 |
+| endpoint.deliveries_done | 20000 | 20000 | 20000 | 20000 | 20000 to 20000 |
+| endpoint.seconds | 54 | 54.12 | 53.78 | 54 | 53.78 to 54.12 |
+| endpoint.deliveries_per_second | 370.35 | 369.58 | 371.89 | 370.35 | 369.58 to 371.89 |
+| endpoint.p99_ms | 53592.16 | 53680.83 | 53474.37 | 53592.16 | 53474.37 to 53680.83 |
+| endpoint.p50_ms | 35913.56 | 35594.48 | 35198.88 | 35594.48 | 35198.88 to 35913.56 |
 
 #### Open REPEATABLE READ transaction under load
 
