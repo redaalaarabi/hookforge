@@ -30,7 +30,7 @@ public final class Checkpoints {
   /** Builds the checkpoint body for one endpoint, or null if nothing was ever assigned. */
   public String body(String endpointId) {
     Long highest = jdbc.sql("SELECT last_seq FROM sequence_counter WHERE endpoint_id = ? AND lane = 'live'").param(endpointId).query(Long.class).optional().orElse(null);
-    if (highest == null) return null;
+    if (highest == null || highest == 0) return null;
     List<long[]> pending = jdbc.sql("""
         SELECT min(seq), max(seq) FROM (
           SELECT seq, seq - row_number() OVER (ORDER BY seq) AS grp FROM delivery WHERE endpoint_id = ? AND status = 'ready'

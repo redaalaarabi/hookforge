@@ -30,6 +30,10 @@ public final class Relay {
   /** Returns the number of outbox rows fanned out. */
   public int runOnce(int batch) {
     Integer n = tx.execute(status -> {
+      // Lock every endpoint's counter row in id order before doing anything else. Locking them one event at a
+      // time, in whatever order events need them, lets two relays wait on each other and deadlock.
+      jdbc.sql("INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING").update();
+      jdbc.sql("SELECT endpoint_id FROM sequence_counter WHERE lane = 'live' ORDER BY endpoint_id FOR UPDATE").query(String.class).list();
       var rows = jdbc.sql("SELECT id, event_id, event_type, entity_id, entity_version, payload FROM outbox WHERE processed_at IS NULL ORDER BY id LIMIT ? FOR UPDATE SKIP LOCKED")
           .param(batch)
           .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getString(6)})

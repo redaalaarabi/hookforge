@@ -24,6 +24,7 @@ import tools.jackson.databind.node.ObjectNode;
 public final class ApiServer implements AutoCloseable {
   private final JdbcClient jdbc;
   private static final long MAX_REPLAY_RANGE = 10_000;
+  private static final int MAX_RANGES = 100;
   private final Replay replay;
   private final Dashboard dashboard;
   private final String adminToken;
@@ -54,7 +55,7 @@ public final class ApiServer implements AutoCloseable {
         reply(ex, 404, "{\"error\":\"not found\"}");
         return;
       }
-      String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      String body = readBody(ex);
       Map<String, String> headers = new HashMap<>();
       ex.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), v.get(0)));
       if (!Signing.verify(secrets(parts[3]), headers, body, Duration.ofMinutes(5), Instant.now())) {
@@ -64,8 +65,17 @@ public final class ApiServer implements AutoCloseable {
       JsonNode req = Envelope.parse(body);
       boolean dryRun = req.path("dry_run").asBoolean(false);
       List<Long> seqs = new ArrayList<>();
+      if (req.path("ranges").size() > MAX_RANGES) {
+        reply(ex, 400, "{\"error\":\"too many ranges\"}");
+        return;
+      }
+      long total = 0;
       for (JsonNode r : req.path("ranges")) {
         long from = r.get(0).asLong(), to = r.get(1).asLong();
+        if (from < 1 || to < from || to - from >= MAX_REPLAY_RANGE || (total += to - from + 1) > MAX_REPLAY_RANGE) {
+          reply(ex, 400, "{\"error\":\"ranges must be valid and cover at most " + MAX_REPLAY_RANGE + " sequences\"}");
+          return;
+        }
         seqs.addAll(dryRun ? replay.preview(parts[3], from, to) : replay.redeliver(parts[3], from, to));
       }
       ObjectNode out = Envelope.JSON.createObjectNode();
@@ -73,6 +83,8 @@ public final class ApiServer implements AutoCloseable {
       var arr = out.putArray("seqs");
       seqs.forEach(arr::add);
       reply(ex, 200, Envelope.JSON.writeValueAsString(out));
+    } catch (TooLarge e) {
+      reply(ex, 413, "{\"error\":\"body too large\"}");
     } catch (RuntimeException e) {
       reply(ex, 400, "{\"error\":\"bad request\"}");
     }
@@ -100,7 +112,7 @@ public final class ApiServer implements AutoCloseable {
       } else if (parts.length == 6 && parts[3].equals("endpoints") && parts[5].equals("dead-letters") && method.equals("GET")) {
         reply(ex, 200, Envelope.JSON.writeValueAsString(dashboard.deadLetters(parts[4])));
       } else if (parts.length == 6 && parts[3].equals("endpoints") && parts[5].equals("replay") && method.equals("POST")) {
-        JsonNode req = Envelope.parse(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        JsonNode req = Envelope.parse(readBody(ex));
         long from = req.path("from").asLong(), to = req.path("to").asLong();
         if (from < 1 || to < from || to - from >= MAX_REPLAY_RANGE) {
           reply(ex, 400, "{\"error\":\"range must satisfy 1 <= from <= to and span at most " + MAX_REPLAY_RANGE + " sequences\"}");
@@ -117,6 +129,8 @@ public final class ApiServer implements AutoCloseable {
       } else {
         reply(ex, 404, "{\"error\":\"not found\"}");
       }
+    } catch (TooLarge e) {
+      reply(ex, 413, "{\"error\":\"body too large\"}");
     } catch (RuntimeException e) {
       reply(ex, 400, "{\"error\":\"bad request\"}");
     }
@@ -127,6 +141,17 @@ public final class ApiServer implements AutoCloseable {
         .param(endpointId).query((rs, i) -> new String[] {rs.getString(1), rs.getString(2)}).list();
     if (rows.isEmpty()) return List.of();
     return rows.get(0)[1] == null ? List.of(rows.get(0)[0]) : List.of(rows.get(0)[0], rows.get(0)[1]);
+  }
+
+  private static final int MAX_BODY = 1_000_000;
+
+  private static final class TooLarge extends RuntimeException {}
+
+  /** Reads at most MAX_BODY bytes; a larger body raises TooLarge. */
+  private static String readBody(HttpExchange ex) throws IOException {
+    byte[] b = ex.getRequestBody().readNBytes(MAX_BODY + 1);
+    if (b.length > MAX_BODY) throw new TooLarge();
+    return new String(b, StandardCharsets.UTF_8);
   }
 
   private static void reply(HttpExchange ex, int code, String json) throws IOException {
