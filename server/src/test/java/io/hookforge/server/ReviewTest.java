@@ -204,6 +204,29 @@ class ReviewTest {
     assertThat(db.jdbc.sql("SELECT count(*) FROM delivery WHERE status = 'ready'").query(Long.class).single()).isEqualTo(150 + 11000);
   }
 
+  /**
+   * Just after a large replay is queued, table statistics still say almost nothing is ready. A claim must stay
+   * fast then, because live deliveries are claimed in the same transaction.
+   */
+  @Test
+  void claimStaysFastWithALargeReplayBacklogAndStaleStatistics() {
+    var db = TestDb.reset();
+    new Endpoints(db.jdbc).create("e", "http://127.0.0.1:1/");
+    db.jdbc.sql("ALTER TABLE delivery SET (autovacuum_enabled = false)").update();
+    db.jdbc.sql("""
+        INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq, status)
+        SELECT 'e' || g, 'e', 't', 'x' || (g % 500), g, '{}', g, 'done' FROM generate_series(1, 10000) g
+        """).update();
+    db.jdbc.sql("ANALYZE delivery").update();
+    assertThat(new Replay(db.jdbc).redeliver("e", 1, 10000)).hasSize(10000);
+    List<Long> nanos = new ArrayList<>();
+    var d = new Dispatcher(db.jdbc, db.tx, Cfg.of(Duration.ofSeconds(10), Duration.ofSeconds(1), 5, n -> Duration.ofHours(1), 50));
+    d.setClaimTimer(nanos::add);
+    d.runOnce();
+    System.out.println("replay-claim test: claim round took " + nanos.get(0) / 1_000_000 + " ms");
+    assertThat(Duration.ofNanos(nanos.get(0))).isLessThan(Duration.ofSeconds(1));
+  }
+
   /** A signature made for one event must not verify with another event's id or a changed timestamp. */
   @Test
   void signatureBindsIdTimestampAndBody() {
