@@ -178,8 +178,10 @@ public final class Dispatcher {
           """).param(endpointId).query((rs, i) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5), rs.getBoolean(6), rs.getBoolean(7)}).optional();
       if (ep.isEmpty() || !(Boolean) ep.get()[5]) return List.<Claimed>of();
       Object[] e = ep.get();
-      int inFlight = jdbc.sql("SELECT count(*) FROM delivery WHERE endpoint_id = ? AND status = 'ready' AND locked_until > now()")
-          .param(endpointId).query(Integer.class).single();
+      // Entities with a request in flight, in any lane. Claims of this endpoint are serialized by the row lock above.
+      List<String> busy = new ArrayList<>(jdbc.sql("SELECT entity_id FROM delivery WHERE endpoint_id = ? AND status = 'ready' AND locked_until > now()")
+          .param(endpointId).query(String.class).list());
+      int inFlight = busy.size();
       int slots = (Integer) e[3] - inFlight;
       if ((Boolean) e[6]) slots = Math.min(slots, 1 - inFlight); // half-open: one probe at a time
       List<String> secrets = e[2] == null ? List.of((String) e[1]) : List.of((String) e[1], (String) e[2]);
@@ -193,14 +195,16 @@ public final class Dispatcher {
             FROM (SELECT x.id FROM delivery x
                   WHERE x.endpoint_id = :ep AND x.lane = :lane AND x.status = 'ready' AND x.next_attempt_at <= now()
                     AND (x.locked_until IS NULL OR x.locked_until < now())
+                    AND (:ordering = 'none' OR x.entity_id <> ALL (:busy))
             """ + orderingClause(e[4].toString(), lane) + """
                   ORDER BY x.seq LIMIT :n FOR UPDATE SKIP LOCKED) c
             WHERE d.id = c.id
-            RETURNING d.id, d.event_id, d.payload, d.attempts, d.lane
+            RETURNING d.id, d.event_id, d.payload, d.attempts, d.lane, d.entity_id
             """)
             .param("lease", config.lease().toMillis() / 1000.0).param("ep", endpointId).param("lane", lane)
-            .param("n", limit)
-            .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5)}).list();
+            .param("n", limit).param("ordering", e[4]).param("busy", busy.toArray(String[]::new))
+            .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5), rs.getString(6)}).list();
+        for (Object[] r : rows) busy.add((String) r[5]);
         for (Object[] r : rows) out.add(new Claimed((Long) r[0], (String) r[1], endpointId, (String) e[0], (String) r[2], (Integer) r[3], (String) r[4], secrets));
       }
       return out;
@@ -208,12 +212,20 @@ public final class Dispatcher {
   }
 
   /**
-   * Extra claim condition for the ordering mode. Replay-lane deliveries are never held back.
-   * Endpoint mode names the single lowest pending sequence, which PostgreSQL can find with one index probe.
-   * Entity mode rejects a candidate when an earlier one for the same entity is pending, which costs a probe per candidate.
+   * Extra claim condition for the ordering mode. The caller separately excludes entities with a request in flight.
+   * Replay-lane deliveries do not wait for pending live or retry deliveries; among themselves they go one per entity
+   * in sequence order. Endpoint mode names the single lowest pending sequence, which PostgreSQL finds with one index
+   * probe. Entity mode rejects a candidate when an earlier one for the same entity is pending: a probe per candidate.
    */
   static String orderingClause(String ordering, String lane) {
-    if (lane.equals("replay") || ordering.equals("none")) return "";
+    if (ordering.equals("none")) return "";
+    if (lane.equals("replay")) {
+      return """
+           AND NOT EXISTS (SELECT 1 FROM delivery p
+                           WHERE p.endpoint_id = x.endpoint_id AND p.status = 'ready' AND p.lane = 'replay'
+                             AND p.entity_id = x.entity_id AND p.seq < x.seq)
+          """;
+    }
     if (ordering.equals("endpoint")) {
       return " AND x.seq = (SELECT min(m.seq) FROM delivery m WHERE m.endpoint_id = :ep AND m.status = 'ready' AND m.lane <> 'replay') ";
     }

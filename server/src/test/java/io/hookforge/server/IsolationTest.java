@@ -217,8 +217,10 @@ class IsolationTest {
 
     assertThat(new Replay(db.jdbc).redeliver("e", 1, 1)).containsExactly(1L);
     publish("X3", "X", 3);
+    d.runOnce(); // the live event goes first; the replay of the same entity waits until it is no longer in flight
+    assertThat(sent(rx).subList(2, sent(rx).size())).containsExactly("X3");
     d.runOnce();
-    assertThat(sent(rx).subList(2, 4)).containsExactlyInAnyOrder("X1", "X3");
+    assertThat(sent(rx).subList(3, 4)).containsExactly("X1");
     assertThat(db.jdbc.sql("SELECT lane FROM delivery WHERE event_id = 'X1'").query(String.class).single()).isEqualTo("replay");
     assertThat(db.jdbc.sql("SELECT lane FROM delivery WHERE event_id = 'X3'").query(String.class).single()).isEqualTo("live");
   }
