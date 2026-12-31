@@ -52,7 +52,8 @@ pending deliveries for the endpoint, the `deb109e` claim and the `365f180` claim
 ## After the fix
 
 [after-samples.txt](after-samples.txt) (240 s), [after-plans.txt](after-plans.txt) (plans of the running instances in the last two
-seconds of load).
+seconds of load). These were taken at `ff8b08e`, before the index changes described below. The benchmark results in `results/` are
+from the final code.
 
 | 30 s window ending at | 30 s | 240 s |
 |---|---|---|
@@ -62,3 +63,13 @@ seconds of load).
 | Lock waits over 50 ms (whole run) | | 0 |
 
 The tables and indexes still grow as much as before: 240020 dead tuples in `delivery` at the end. The queries no longer pass over them.
+
+## What CI found afterwards
+
+The page-count tests passed here and failed on GitHub's smaller runners: a claim read about 250 pages where the limit was about 237.
+The planner sometimes served the lookup of pending retries from the unique index on `(endpoint_id, event_id, lane)`, which holds every
+delivery the endpoint ever had. It could do the same with the unique index on `(endpoint_id, seq)`. Both are now built on expressions
+that no query uses, and a test fails if any index holding finished deliveries is searchable by the columns that pending lookups use.
+
+CI also failed once in the stress test, on a race in the test itself: a replay between its two reads made a finished delivery look as
+if it had been pending throughout. The test now holds replays back while it compares.

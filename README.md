@@ -54,7 +54,7 @@ The version is 0.1.0 and no packages are published. [SPEC.md](SPEC.md) describes
 
 PostgreSQL cannot remove old row versions while any transaction that could still see them is open, for example a long report or a forgotten `psql` session. An index scan that passes such a version has to read the table to find out that it is dead.
 
-**What went wrong.** An earlier version looked for work from the start of its indexes every time. The dead entry of every delivery finished since the long transaction began was still there, so each lookup read more than the one before. In the 15-minute test the sender finished 70521 to 95308 deliveries, against 450020 without the open transaction (result files at commit `6cfedd6`). Measured with a transaction open:
+**What went wrong.** An earlier version looked for work from the start of its indexes every time. The dead entry of every delivery finished since the long transaction began was still there, so each lookup read more than the one before. In the 15-minute test that version finished 70521 to 95308 deliveries with the transaction open, against 450020 without it, and delivery p99 was 540 to 589 seconds (measured at commit `6cfedd6`). The current version finishes 450010 with it open, at a p99 of 26.94 to 28.67 ms ([tables below](#benchmarks)). Found with a transaction open:
 
 - The claim, the relay's counter update and the search for endpoints with work each read thousands of pages per call, and the number kept rising.
 - The dispatcher locked each endpoint row `FOR UPDATE`, which conflicts with the lock PostgreSQL takes on that row when a delivery is inserted. A dispatcher skipped endpoints whose deliveries the relay was still inserting.
@@ -72,12 +72,22 @@ PostgreSQL cannot remove old row versions while any transaction that could still
 
 A restarted relay or dispatcher remembers nothing and reads from the start once.
 
+**What it costs when no long transaction is open.** Comparing the result files with those measured at `6cfedd6` on the same machine:
+
+- Delivery latency is a few milliseconds higher under a light, steady load. In the control phase of the open-transaction test, p50 went from 12.45-14.63 ms to 17.46-17.62 ms. In the baseline of the hung-endpoint test, p99 went from 16.65-17.57 ms to 23.63-24.29 ms. The hung-endpoint ratio below is lower than before because of this, not because the hung case improved.
+- After a killed dispatcher, more requests are duplicates: 2.37 to 2.86 percent, against 0.71 to 2.08.
+- A backlog drains faster, and replaying 10,000 deliveries no longer raises live p99.
+
+A claim now runs more statements than before, which is the likely reason for the added latency. That has not been measured.
+
 **What still gets worse while a transaction stays open:**
 
-- Tables and indexes keep growing, because nothing can be cleaned up. They shrink only partly afterwards.
+- Tables and indexes keep growing, because nothing can be cleaned up. After 15 minutes `delivery` took about 530 MB, against about 192 MB without the open transaction. Cleanup afterwards makes the space reusable but mostly does not return it to the operating system.
 - Retries and replays are read from the start of their queues, so claims slow down with the number of retries and replays since the transaction began.
 - Checkpoints read from the oldest pending new delivery. A failing entity holds that back, so checkpoint cost grows.
 - Dashboard queries count whole tables.
+
+The benchmark has no failures or replays while the transaction is open, so the cost of the two middle items was not measured there. Nothing longer than 15 minutes was run.
 
 Upgrading an existing database: stop every instance first. Migration `V5__flat_claims.sql` changes the sequence counter's key, which older code cannot write to.
 
