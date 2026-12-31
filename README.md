@@ -141,7 +141,7 @@ All result files were measured at commit `569576a60b0651d09ba405b865bb783bc6bed6
 | One of 200 endpoints hangs | Met | Healthy p99 with the hung endpoint divided by baseline p99: 0.94 to 0.96 (limit 2). |
 | Unordered, entity FIFO, endpoint FIFO | Measured | Median deliveries per second: unordered 3538.87, entity FIFO 3602.37, endpoint FIFO 644.98. Median p99 (queue time while draining a backlog): 5504.43, 5425.25 and 30010.6 ms. |
 | Open REPEATABLE READ transaction under load | Measured | Control, then with the transaction open. `delivery` dead tuples: 45 to 59974, then 900608 to 901357. `delivery` size in bytes: 190390272 to 192462848, then 529997824 to 531226624. Claim round p99: 11.72 to 11.96 ms, then 13.52 to 15.24 ms. Delivery p99, counting finished deliveries only: 25.22 to 25.73 ms, then 26.94 to 28.67 ms. Deliveries finished: 450010 to 450020, then 450010. Fanned out but not delivered at the end: 0, then 0. Events never fanned out: 0, then 0. |
-| Replay 10,000 during live traffic | Not run | No result file. |
+| Replay 10,000 during live traffic | Met | Stale overwrites: 0. Live p99 change during replay: -0.49 to 0.06 ms. All 10000 replays delivered after 19.24 to 19.25 s. |
 
 ### All measurements
 
@@ -374,7 +374,30 @@ Parameters: seconds_per_phase = 900; endpoints = 10; events_per_second = 50; del
 
 #### Replay 10,000 during live traffic
 
-Not run. No result file.
+Source: `results/replay-live-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317640 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: seeded_events = 10000; entities = 500; live_events_per_second = 100; baseline_seconds = 30; seconds_with_replay_running = 40; replay_rate_limit_per_second = 500; seed_phase_discard_percent = 10
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| replay_queued | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| live_without_replay.count | 3000 | 2999 | 2999 | 2999 | 2999 to 3000 |
+| live_without_replay.p50_ms | 8.05 | 7.81 | 7.94 | 7.94 | 7.81 to 8.05 |
+| live_without_replay.p95_ms | 11.44 | 11.44 | 11.43 | 11.44 | 11.43 to 11.44 |
+| live_without_replay.p99_ms | 12.94 | 13.18 | 13.26 | 13.18 | 12.94 to 13.26 |
+| live_without_replay.max_ms | 18.56 | 19.17 | 15.37 | 18.56 | 15.37 to 19.17 |
+| live_during_replay.count | 3998 | 4001 | 4000 | 4000 | 3998 to 4001 |
+| live_during_replay.p50_ms | 7.16 | 7.21 | 7.22 | 7.21 | 7.16 to 7.22 |
+| live_during_replay.p95_ms | 11.08 | 11.28 | 11.19 | 11.19 | 11.08 to 11.28 |
+| live_during_replay.p99_ms | 13 | 12.69 | 13.12 | 13 | 12.69 to 13.12 |
+| live_during_replay.max_ms | 19.4 | 18.01 | 17.08 | 18.01 | 17.08 to 19.4 |
+| live_p99_change_ms | 0.06 | -0.49 | -0.14 | -0.14 | -0.49 to 0.06 |
+| seconds_until_all_replays_delivered | 19.24 | 19.25 | 19.25 | 19.25 | 19.24 to 19.25 |
+| receiver_outcomes_after_seed.STALE | 1025 | 1008 | 1005 | 1008 | 1005 to 1025 |
+| receiver_outcomes_after_seed.DUPLICATE | 8975 | 8992 | 8995 | 8992 | 8975 to 8995 |
+| receiver_outcomes_after_seed.PROCESSED | 7002 | 7003 | 7003 | 7003 | 7002 to 7003 |
+| stale_overwrites | 0 | 0 | 0 | 0 | 0 to 0 |
+| entities_whose_final_version_differs_from_newest_published | 0 | 0 | 0 | 0 | 0 to 0 |
 
 <!-- results:end -->
 
