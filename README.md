@@ -68,7 +68,7 @@ PostgreSQL cannot remove old row versions while any transaction that could still
 - A relay remembers which transactions had not finished when it last looked, and checks their rows again. A row that commits late is still found.
 - The sequence counter gets a new row per relay batch instead of one row updated per event, and is read newest first.
 - The endpoint row is locked `FOR NO KEY UPDATE`.
-- The planner sometimes chose a small-looking index on pending rows for a lookup by id, and read all its dead entries. Those lookups are now written so that it cannot.
+- The planner sometimes chose an index that was wrong for a lookup: a small-looking index on pending rows for a lookup by id, or a unique index over every delivery for a lookup of pending ones. It then read every dead entry. Lookups are now written, and indexes built, so that it cannot.
 
 A restarted relay or dispatcher remembers nothing and reads from the start once.
 

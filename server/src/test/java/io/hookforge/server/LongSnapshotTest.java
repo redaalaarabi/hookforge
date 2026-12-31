@@ -185,17 +185,19 @@ class LongSnapshotTest {
   }
 
   /**
-   * An index that holds finished deliveries and starts with endpoint_id can serve a lookup of pending ones, and the
-   * planner sometimes picks it. It then reads every delivery the endpoint ever had. Which plan it picks depends on
-   * statistics and index sizes, so this checks that no such index exists rather than waiting for the choice.
+   * An index that holds finished deliveries and can be searched by one of the columns that pending lookups use may
+   * serve such a lookup, and the planner sometimes picks it. It then reads every delivery the endpoint ever had.
+   * Which plan it picks depends on statistics and index sizes, so this checks that no such index exists rather than
+   * waiting for the choice.
    */
   @Test
   void noIndexHoldingFinishedDeliveriesCanServeALookupOfPendingOnes() {
     List<String> offenders = db.jdbc.sql("""
-        SELECT c.relname FROM pg_index i
+        SELECT DISTINCT c.relname FROM pg_index i
         JOIN pg_class c ON c.oid = i.indexrelid
-        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-        WHERE i.indrelid = 'delivery'::regclass AND a.attname = 'endpoint_id' AND i.indpred IS NULL
+        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey::int2[])
+        WHERE i.indrelid = 'delivery'::regclass AND i.indpred IS NULL
+          AND a.attname IN ('endpoint_id', 'lane', 'seq', 'status', 'entity_id')
         ORDER BY 1
         """).query(String.class).list();
     assertThat(offenders).isEmpty();

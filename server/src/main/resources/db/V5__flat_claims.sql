@@ -13,13 +13,14 @@ ALTER TABLE outbox ADD COLUMN txid xid8 NOT NULL DEFAULT '0';
 ALTER TABLE outbox ALTER COLUMN txid SET DEFAULT pg_current_xact_id();
 CREATE INDEX outbox_txid ON outbox (txid);
 
--- An index that holds finished deliveries and starts with endpoint_id can serve a lookup of pending ones, and the
--- planner sometimes picks it, reading every delivery the endpoint ever had. So the two unique indexes start with
--- another column, and the index used for finished deliveries excludes pending ones.
+-- An index that holds finished deliveries and can be searched by endpoint, lane or sequence number can serve a
+-- lookup of pending ones, and the planner sometimes picks it, reading every delivery the endpoint ever had. The two
+-- unique indexes only have to enforce uniqueness, so they are built on expressions that no query uses. The index
+-- used for finished deliveries excludes pending ones.
 ALTER TABLE delivery DROP CONSTRAINT delivery_endpoint_id_event_id_lane_key;
-ALTER TABLE delivery ADD UNIQUE (event_id, endpoint_id, lane);
+CREATE UNIQUE INDEX delivery_unique_event ON delivery ((event_id || ''), (endpoint_id || ''), (lane || ''));
 DROP INDEX delivery_endpoint_seq;
-CREATE UNIQUE INDEX delivery_seq_endpoint ON delivery (seq, endpoint_id);
+CREATE UNIQUE INDEX delivery_unique_seq ON delivery ((seq + 0), (endpoint_id || ''));
 CREATE INDEX delivery_finished ON delivery (endpoint_id, seq) WHERE status <> 'ready';
 
 -- Pending deliveries, read for one endpoint and lane from a sequence number onwards.
