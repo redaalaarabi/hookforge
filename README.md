@@ -137,7 +137,7 @@ All result files were measured at commit `569576a60b0651d09ba405b865bb783bc6bed6
 | Crash between commit and relay | Met | Killed per run: 30 application processes after they committed, 30 relay processes mid-work. Deliveries never received: 0 of 60000. Endpoints with a sequence gap or repeat: 0. |
 | Drop the final N events | Met | For N = 1, 10 and 100: one checkpoint reported every discarded event in 9 of 9 cases, with 0 false positives. |
 | Receiver returns 200 and discards 1% | Met | Discards detected: 53 of 53, 54 of 54, 51 of 51. Detection p95: 934.9 to 987.14 ms with a 1 s checkpoint interval. |
-| Transactions commit out of order | Not run | No result file. |
+| Transactions commit out of order | Met | A reader polling by `id > last_seen` lost 5306 to 5309 of 8000 events. The relay lost 0. |
 | One of 200 endpoints hangs | Not run | No result file. |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
 | Open REPEATABLE READ transaction under load | Measured | Control, then with the transaction open. `delivery` dead tuples: 45 to 59974, then 900608 to 901357. `delivery` size in bytes: 190390272 to 192462848, then 529997824 to 531226624. Claim round p99: 11.72 to 11.96 ms, then 13.52 to 15.24 ms. Delivery p99, counting finished deliveries only: 25.22 to 25.73 ms, then 26.94 to 28.67 ms. Deliveries finished: 450010 to 450020, then 450010. Fanned out but not delivered at the end: 0, then 0. Events never fanned out: 0, then 0. |
@@ -237,7 +237,17 @@ Parameters: publish_rate_per_second = 200; publish_seconds = 25; discard_percent
 
 #### Transactions commit out of order
 
-Not run. No result file.
+Source: `results/out-of-order-commit-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317640 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: writer_threads = 16; events_per_writer = 500; random_delay_before_commit_ms = 0 to 20
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| events_committed | 8000 | 8000 | 8000 | 8000 | 8000 to 8000 |
+| cursor_reader_saw | 2694 | 2691 | 2692 | 2692 | 2691 to 2694 |
+| cursor_reader_lost | 5306 | 5309 | 5308 | 5308 | 5306 to 5309 |
+| relay_saw | 8000 | 8000 | 8000 | 8000 | 8000 to 8000 |
+| relay_lost | 0 | 0 | 0 | 0 | 0 to 0 |
 
 #### One of 200 endpoints hangs
 
