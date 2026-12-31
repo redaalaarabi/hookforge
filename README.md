@@ -127,7 +127,7 @@ How the measurements differ from the plan in SPEC.md, and what they do not show:
 - The two phases of the open-transaction test ran as separate processes (`JAVA_OPTS=-Dbench.snapshot.phase=control`, then `=open`).
 
 <!-- results:start -->
-All result files were measured at commit `none`.
+All result files were measured at commit `569576a60b0651d09ba405b865bb783bc6bed616`.
 
 ### Against the SPEC.md criteria
 
@@ -140,7 +140,7 @@ All result files were measured at commit `none`.
 | Transactions commit out of order | Not run | No result file. |
 | One of 200 endpoints hangs | Not run | No result file. |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
-| Open REPEATABLE READ transaction under load | Not run | No result file. |
+| Open REPEATABLE READ transaction under load | Measured | Control, then with the transaction open. `delivery` dead tuples: 45, then 900608. `delivery` size in bytes: 192462848, then 529997824. Claim round p99: 11.83 ms, then 15.24 ms. Delivery p99, counting finished deliveries only: 25.49 ms, then 28.67 ms. Deliveries finished: 450020, then 450010. Fanned out but not delivered at the end: 0, then 0. Events never fanned out: 0, then 0. |
 | Replay 10,000 during live traffic | Not run | No result file. |
 
 ### All measurements
@@ -175,7 +175,72 @@ Not run. No result file.
 
 #### Open REPEATABLE READ transaction under load
 
-Not run. No result file.
+Source: `results/long-snapshot-run*.json`, 1 run. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317640 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: seconds_per_phase = 900; endpoints = 10; events_per_second = 50; deliveries_per_second = 500
+
+| Metric | Run 1 | Median | Min to max |
+|---|---|---|---|
+| control.claim_round_p50_ms | 5.75 |  |  |
+| control.claim_round_p99_ms | 11.83 |  |  |
+| control.claim_rounds | 106246 |  |  |
+| control.delivery_latency.count | 450020 |  |  |
+| control.delivery_latency.p50_ms | 17.46 |  |  |
+| control.delivery_latency.p95_ms | 22.95 |  |  |
+| control.delivery_latency.p99_ms | 25.49 |  |  |
+| control.delivery_latency.max_ms | 303.38 |  |  |
+| control.deliveries_not_done_at_end | 0 |  |  |
+| control.events_not_relayed_at_end | 0 |  |  |
+| control.table_delivery.dead_tuples | 45 |  |  |
+| control.table_delivery.live_tuples | 450020 |  |  |
+| control.table_delivery.total_size_bytes | 192462848 |  |  |
+| control.table_delivery.autovacuum_runs | 13 |  |  |
+| control.table_outbox.dead_tuples | 475 |  |  |
+| control.table_outbox.live_tuples | 45025 |  |  |
+| control.table_outbox.total_size_bytes | 9437184 |  |  |
+| control.table_outbox.autovacuum_runs | 8 |  |  |
+| control.table_attempt_default.dead_tuples | 0 |  |  |
+| control.table_attempt_default.live_tuples | 448949 |  |  |
+| control.table_attempt_default.total_size_bytes | 45154304 |  |  |
+| control.table_attempt_default.autovacuum_runs | 9 |  |  |
+| control.table_endpoint.dead_tuples | 0 |  |  |
+| control.table_endpoint.live_tuples | 10 |  |  |
+| control.table_endpoint.total_size_bytes | 32768 |  |  |
+| control.table_endpoint.autovacuum_runs | 0 |  |  |
+| control.table_sequence_counter.dead_tuples | 0 |  |  |
+| control.table_sequence_counter.live_tuples | 10 |  |  |
+| control.table_sequence_counter.total_size_bytes | 3203072 |  |  |
+| control.table_sequence_counter.autovacuum_runs | 15 |  |  |
+| with_open_repeatable_read_transaction.claim_round_p50_ms | 7.08 |  |  |
+| with_open_repeatable_read_transaction.claim_round_p99_ms | 15.24 |  |  |
+| with_open_repeatable_read_transaction.claim_rounds | 92608 |  |  |
+| with_open_repeatable_read_transaction.delivery_latency.count | 450010 |  |  |
+| with_open_repeatable_read_transaction.delivery_latency.p50_ms | 18.96 |  |  |
+| with_open_repeatable_read_transaction.delivery_latency.p95_ms | 25.68 |  |  |
+| with_open_repeatable_read_transaction.delivery_latency.p99_ms | 28.67 |  |  |
+| with_open_repeatable_read_transaction.delivery_latency.max_ms | 304.81 |  |  |
+| with_open_repeatable_read_transaction.deliveries_not_done_at_end | 0 |  |  |
+| with_open_repeatable_read_transaction.events_not_relayed_at_end | 0 |  |  |
+| with_open_repeatable_read_transaction.table_delivery.dead_tuples | 900608 |  |  |
+| with_open_repeatable_read_transaction.table_delivery.live_tuples | 449443 |  |  |
+| with_open_repeatable_read_transaction.table_delivery.total_size_bytes | 529997824 |  |  |
+| with_open_repeatable_read_transaction.table_delivery.autovacuum_runs | 15 |  |  |
+| with_open_repeatable_read_transaction.table_outbox.dead_tuples | 45028 |  |  |
+| with_open_repeatable_read_transaction.table_outbox.live_tuples | 44999 |  |  |
+| with_open_repeatable_read_transaction.table_outbox.total_size_bytes | 13754368 |  |  |
+| with_open_repeatable_read_transaction.table_outbox.autovacuum_runs | 15 |  |  |
+| with_open_repeatable_read_transaction.table_attempt_default.dead_tuples | 0 |  |  |
+| with_open_repeatable_read_transaction.table_attempt_default.live_tuples | 450010 |  |  |
+| with_open_repeatable_read_transaction.table_attempt_default.total_size_bytes | 45031424 |  |  |
+| with_open_repeatable_read_transaction.table_attempt_default.autovacuum_runs | 9 |  |  |
+| with_open_repeatable_read_transaction.table_endpoint.dead_tuples | 0 |  |  |
+| with_open_repeatable_read_transaction.table_endpoint.live_tuples | 0 |  |  |
+| with_open_repeatable_read_transaction.table_endpoint.total_size_bytes | 32768 |  |  |
+| with_open_repeatable_read_transaction.table_endpoint.autovacuum_runs | 0 |  |  |
+| with_open_repeatable_read_transaction.table_sequence_counter.dead_tuples | 350290 |  |  |
+| with_open_repeatable_read_transaction.table_sequence_counter.live_tuples | 10 |  |  |
+| with_open_repeatable_read_transaction.table_sequence_counter.total_size_bytes | 42770432 |  |  |
+| with_open_repeatable_read_transaction.table_sequence_counter.autovacuum_runs | 15 |  |  |
 
 #### Replay 10,000 during live traffic
 
