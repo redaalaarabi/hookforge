@@ -1,0 +1,5 @@
+2026-12-30 20:48:21.174 UTC [379] LOG:  database system is ready to accept connections
+2026-12-30 20:52:13.050 UTC [478] LOG:  process 478 still waiting for ShareLock on transaction 86599 after 50.051 ms
+2026-12-30 20:52:13.050 UTC [478] DETAIL:  Process holding the lock: 398. Wait queue: 478.
+2026-12-30 20:52:13.050 UTC [478] CONTEXT:  while locking tuple (0,9) in relation "endpoint"
+	SQL statement "SELECT 1 FROM ONLY "public"."endpoint" x WHERE "id" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x"

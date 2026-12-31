@@ -1,12 +1,12 @@
 {
   "scenario" : "process-kill",
   "run" : 3,
-  "commit" : "6cfedd6e9318045888502ee16d542b39377146b4",
-  "finished_at" : "2026-12-30T10:38:43.580534063Z",
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T01:57:03.307978139Z",
   "hardware" : {
     "cpus_visible_to_jvm" : 8,
     "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
-    "memory_total" : "32317648 kB",
+    "memory_total" : "32317640 kB",
     "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
     "java" : "Amazon.com Inc. 25.0.5.1",
     "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
@@ -26,9 +26,9 @@
     "deliveries_done_when_kills_ended" : 0,
     "deliveries_done_at_end" : 10000,
     "events_never_received" : 0,
-    "requests_received" : 10121,
+    "requests_received" : 10254,
     "unique_events_received" : 10000,
-    "duplicate_requests" : 121,
-    "duplicate_rate_percent" : 1.21
+    "duplicate_requests" : 254,
+    "duplicate_rate_percent" : 2.54
   }
 }

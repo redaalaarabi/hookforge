@@ -1,0 +1,92 @@
+== t=30s published_in_window=1501 delivered_in_window=14940 claim_round_ms p50/p99=3.1/59.2 relay_batch_ms p50/p99=9.4/58.2
+     16137 calls     8159 ms      774 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+     14970 calls     7606 ms       20 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+     14940 calls     4354 ms       17 blocks/call  UPDATE delivery SET status = $3, attempts = $1, locked_until = $4 WHERE id = $2
+      8055 calls     3519 ms      763 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+      2075 calls     2604 ms      418 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = $1 AND 
+      8111 calls     2481 ms      721 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = $2 AND locked_until > now()
+     14970 calls     1070 ms       57 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, $2, $3) ON CONFLICT (endpoint_id, lane)
+  waits: none
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=223 delivery_endpoint_seq=174 delivery_endpoint_status=124 delivery_pkey=90 delivery_ready=22 delivery_ready_entity=153 delivery_ready_lane=153 outbox_event_id_key=14 outbox_pkey=8 outbox_unprocessed=4 sequence_counter_pkey=1
+  dead tuples: endpoint=0 outbox=1452 delivery=29254 sequence_counter=14520
+== t=60s published_in_window=1500 delivered_in_window=12992 claim_round_ms p50/p99=21.9/211.0 relay_batch_ms p50/p99=140.3/286.0
+     14980 calls    20199 ms       22 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      2223 calls    18776 ms    24302 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+       432 calls     4995 ms    24295 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = 'ready'
+     12992 calls     4436 ms       20 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+     14980 calls     2229 ms      161 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+      1824 calls     2075 ms     3049 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_until > now()
+       399 calls      776 ms     4441 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+  waits: on-cpu=2
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=433 delivery_endpoint_seq=357 delivery_endpoint_status=270 delivery_pkey=205 delivery_ready=51 delivery_ready_entity=322 delivery_ready_lane=324 outbox_event_id_key=31 outbox_pkey=16 outbox_unprocessed=9 sequence_counter_pkey=3
+  dead tuples: endpoint=0 outbox=2959 delivery=55602 sequence_counter=29590
+== t=90s published_in_window=1500 delivered_in_window=8775 claim_round_ms p50/p99=36.8/112.8 relay_batch_ms p50/p99=68.0/120.2
+     14968 calls    14818 ms       25 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+      1549 calls    11327 ms     5176 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+      1212 calls     8631 ms     5022 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = $2 AND locked_until > now()
+       651 calls     6033 ms     5048 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = $1 AND 
+     14969 calls     3374 ms      263 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+      8775 calls     3220 ms       21 blocks/call  UPDATE delivery SET status = $3, attempts = $1, locked_until = $4 WHERE id = $2
+       336 calls      606 ms     2379 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING
+  waits: Lock:transactionid=1 on-cpu=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=608 delivery_endpoint_seq=485 delivery_endpoint_status=384 delivery_pkey=283 delivery_ready=74 delivery_ready_entity=472 delivery_ready_lane=472 outbox_event_id_key=49 outbox_pkey=23 outbox_unprocessed=13 sequence_counter_pkey=4
+  dead tuples: endpoint=0 outbox=4459 delivery=73281 sequence_counter=44590
+== t=120s published_in_window=1500 delivered_in_window=6954 claim_round_ms p50/p99=22.5/132.2 relay_batch_ms p50/p99=107.7/149.3
+     14986 calls    15734 ms       25 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+       977 calls    10435 ms     7225 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+       887 calls     9348 ms     7066 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_until > now()
+       491 calls     7215 ms     7070 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = 'ready'
+     14986 calls     4464 ms      364 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+      6954 calls     3041 ms       21 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+       238 calls      633 ms     3344 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING
+  waits: on-cpu=3
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=787 delivery_endpoint_seq=607 delivery_endpoint_status=487 delivery_pkey=358 delivery_ready=96 delivery_ready_entity=615 delivery_ready_lane=620 outbox_event_id_key=67 outbox_pkey=31 outbox_unprocessed=17 sequence_counter_pkey=5
+  dead tuples: endpoint=0 outbox=6029 delivery=87320 sequence_counter=60220
+== t=150s published_in_window=1500 delivered_in_window=5392 claim_round_ms p50/p99=26.1/151.4 relay_batch_ms p50/p99=148.4/196.5
+     15000 calls    15827 ms       25 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+       675 calls     9248 ms     8646 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_until > now()
+       675 calls     9194 ms     8860 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+       421 calls     8558 ms     8681 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = 'ready'
+     15001 calls     5574 ms      467 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+      5392 calls     2365 ms       22 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+       178 calls      638 ms     4297 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING
+  waits: Lock:transactionid=1 on-cpu=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=933 delivery_endpoint_seq=719 delivery_endpoint_status=587 delivery_pkey=440 delivery_ready=120 delivery_ready_entity=755 delivery_ready_lane=767 outbox_event_id_key=84 outbox_pkey=39 outbox_unprocessed=21 sequence_counter_pkey=6
+  dead tuples: endpoint=0 outbox=7506 delivery=98075 sequence_counter=74990
+== t=180s published_in_window=1500 delivered_in_window=4096 claim_round_ms p50/p99=29.9/184.7 relay_batch_ms p50/p99=208.2/257.8
+     14893 calls    15884 ms       24 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+       384 calls    10009 ms    10120 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = 'ready'
+       514 calls     8755 ms    10110 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_until > now()
+       514 calls     8504 ms    10332 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+     14893 calls     6703 ms      568 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+      4096 calls     1617 ms       24 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+       131 calls      603 ms     5255 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING
+  waits: Lock:transactionid=1 on-cpu=2
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1059 delivery_endpoint_seq=803 delivery_endpoint_status=673 delivery_pkey=509 delivery_ready=140 delivery_ready_entity=882 delivery_ready_lane=896 outbox_event_id_key=102 outbox_pkey=47 outbox_unprocessed=25 sequence_counter_pkey=6
+  dead tuples: endpoint=0 outbox=9019 delivery=106313 sequence_counter=90190
+== t=210s published_in_window=1500 delivered_in_window=3304 claim_round_ms p50/p99=35.3/213.3 relay_batch_ms p50/p99=257.8/336.4
+     14990 calls    15133 ms       24 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+       346 calls    11154 ms    11351 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = 'ready'
+       410 calls     8214 ms    11547 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+       410 calls     8197 ms    11323 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_until > now()
+     14991 calls     7865 ms      669 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+      3272 calls     1149 ms       24 blocks/call  UPDATE delivery SET status = $3, attempts = $1, locked_until = $4 WHERE id = $2
+       106 calls      593 ms     6212 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING
+  waits: Lock:transactionid=1 on-cpu=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1182 delivery_endpoint_seq=885 delivery_endpoint_status=753 delivery_pkey=573 delivery_ready=160 delivery_ready_entity=1006 delivery_ready_lane=1026 outbox_event_id_key=118 outbox_pkey=54 outbox_unprocessed=29 sequence_counter_pkey=10
+  dead tuples: endpoint=0 outbox=10483 delivery=112830 sequence_counter=104830
+== t=240s published_in_window=1501 delivered_in_window=2504 claim_round_ms p50/p99=40.2/253.5 relay_batch_ms p50/p99=351.1/447.8
+     14922 calls    14422 ms       24 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+       335 calls    12672 ms    12400 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = 'ready'
+     14921 calls     9234 ms      771 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane, last_seq) VALUES ($1, 'live', 1) ON CONFLICT (endpoint_id, la
+       314 calls     7623 ms    12601 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) WHERE d.id = ANY (ARRAY(SELECT h.id FRO
+       314 calls     7293 ms    12376 blocks/call  SELECT entity_id FROM delivery WHERE endpoint_id = $1 AND status = 'ready' AND locked_until > now()
+      2504 calls      954 ms       24 blocks/call  UPDATE delivery SET status = 'done', attempts = $1, locked_until = NULL WHERE id = $2
+        80 calls      540 ms     7164 blocks/call  INSERT INTO sequence_counter (endpoint_id, lane) SELECT id, 'live' FROM endpoint ON CONFLICT DO NOTHING
+  waits: Lock:transactionid=1 on-cpu=1 Timeout:VacuumDelay=1
+  indexes (leaf_pages): delivery_endpoint_id_event_id_lane_key=1305 delivery_endpoint_seq=963 delivery_endpoint_status=829 delivery_pkey=631 delivery_ready=178 delivery_ready_entity=1130 delivery_ready_lane=1157 outbox_event_id_key=134 outbox_pkey=62 outbox_unprocessed=33 sequence_counter_pkey=10
+  dead tuples: endpoint=0 outbox=12015 delivery=117914 sequence_counter=120150
+== end of load
+  heap: delivery: 119970 live tuples, 117978 dead tuples (47.72% of the table), 54 MB; outbox: 12005 live tuples, 11997 dead tuples (45.03% of the table), 2 MB;
+  index (leaf pages, average leaf density): delivery_endpoint_id_event_id_lane_key=1306,59.39% delivery_endpoint_seq=963,64.37% delivery_endpoint_status=831,64.22% delivery_pkey=633,79.67% delivery_ready=178,81.52% delivery_ready_entity=1133,59.61% delivery_ready_lane=1160,55.72% outbox_event_id_key=134,53.23% outbox_pkey=62,89.82% outbox_unprocessed=33,89.49%
+  lock waits logged (waits longer than 50 ms): 20

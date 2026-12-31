@@ -1,12 +1,12 @@
 {
   "scenario" : "hung-endpoint",
   "run" : 2,
-  "commit" : "6cfedd6e9318045888502ee16d542b39377146b4",
-  "finished_at" : "2026-12-30T10:49:34.099899144Z",
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T02:05:15.500730252Z",
   "hardware" : {
     "cpus_visible_to_jvm" : 8,
     "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
-    "memory_total" : "32317648 kB",
+    "memory_total" : "32317640 kB",
     "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
     "java" : "Amazon.com Inc. 25.0.5.1",
     "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
@@ -25,28 +25,28 @@
   "metrics" : {
     "baseline" : {
       "count" : 6247,
-      "p50_ms" : 11.32,
-      "p95_ms" : 15.03,
-      "p99_ms" : 16.65,
-      "max_ms" : 23.44,
-      "events_published" : 9001,
+      "p50_ms" : 15.96,
+      "p95_ms" : 21.39,
+      "p99_ms" : 23.63,
+      "max_ms" : 100.99,
+      "events_published" : 9002,
       "healthy_deliveries" : 6247,
       "healthy_deliveries_done" : 6247,
-      "hung_endpoint_deliveries_done" : 2754,
+      "hung_endpoint_deliveries_done" : 2755,
       "hung_endpoint_circuit" : "closed"
     },
     "with_hung_endpoint" : {
       "count" : 6247,
-      "p50_ms" : 12.58,
-      "p95_ms" : 17.89,
-      "p99_ms" : 20.09,
-      "max_ms" : 23.55,
-      "events_published" : 9001,
+      "p50_ms" : 15.28,
+      "p95_ms" : 20.14,
+      "p99_ms" : 22.66,
+      "max_ms" : 99.39,
+      "events_published" : 9002,
       "healthy_deliveries" : 6247,
       "healthy_deliveries_done" : 6247,
       "hung_endpoint_deliveries_done" : 0,
       "hung_endpoint_circuit" : "open or half-open"
     },
-    "healthy_p99_ratio_hung_over_baseline" : 1.21
+    "healthy_p99_ratio_hung_over_baseline" : 0.96
   }
 }

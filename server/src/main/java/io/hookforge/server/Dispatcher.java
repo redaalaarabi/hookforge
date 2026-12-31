@@ -8,9 +8,15 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -55,6 +61,7 @@ public final class Dispatcher {
   private final Config config;
   private final Consumer<String> faultPoint;
   private final TokenBucket replayBucket;
+  private final Map<String, LiveQueue> queues = new ConcurrentHashMap<>();
   private volatile java.util.function.LongConsumer claimTimer = n -> {};
   private volatile boolean running;
   private Thread loop;
@@ -147,7 +154,7 @@ public final class Dispatcher {
     this.claimTimer = timer;
   }
 
-  private List<Claimed> claim() {
+  private synchronized List<Claimed> claim() {
     long t0 = System.nanoTime();
     try {
       return claimAll();
@@ -157,77 +164,174 @@ public final class Dispatcher {
   }
 
   private List<Claimed> claimAll() {
-    List<String> endpoints = jdbc.sql("""
-        SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id
-        WHERE d.status = 'ready' AND d.next_attempt_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now())
-          AND (e.circuit_open_until IS NULL OR e.circuit_open_until <= now())
-        """).query(String.class).list();
+    // Endpoints that may have work. The highest sequence number costs one index probe however old the history is.
+    String[] ids = queues.keySet().toArray(String[]::new);
+    Long[] hints = Arrays.stream(ids).map(id -> queues.get(id).highestSeen()).toArray(Long[]::new);
+    var endpoints = jdbc.sql("""
+        SELECT e.id, e.ordering,
+               coalesce((SELECT last_seq FROM sequence_counter c WHERE c.endpoint_id = e.id AND c.lane = 'live'
+                         AND c.last_seq >= coalesce(h.hint, 0) ORDER BY last_seq DESC LIMIT 1), 0) AS highest,
+               -- A scalar subquery, not EXISTS: EXISTS may be planned as one scan without the endpoint condition.
+               coalesce((SELECT true FROM delivery d WHERE d.endpoint_id = e.id AND d.status = 'ready' AND d.lane IN ('retry', 'replay')
+                         AND d.next_attempt_at <= now() AND (d.locked_until IS NULL OR d.locked_until < now()) LIMIT 1), false) AS requeued
+        FROM endpoint e LEFT JOIN unnest(:ids, :hints) AS h (id, hint) ON h.id = e.id
+        WHERE e.circuit_open_until IS NULL OR e.circuit_open_until <= now()
+        """).param("ids", ids).param("hints", hints).query((rs, i) -> new Object[] {rs.getString(1), rs.getString(2), rs.getLong(3), rs.getBoolean(4)}).list();
     List<Claimed> out = new ArrayList<>();
-    for (String id : endpoints) out.addAll(claimEndpoint(id));
+    for (Object[] e : endpoints) {
+      LiveQueue queue = queues.get((String) e[0]);
+      if ((Boolean) e[3] || queue == null || !queue.ordering().equals(e[1]) || queue.mayHaveWork((Long) e[2])) {
+        out.addAll(claimEndpoint((String) e[0]));
+      }
+    }
     return out;
   }
 
   private List<Claimed> claimEndpoint(String endpointId) {
     return tx.execute(s -> {
-      // Lock the endpoint row so two dispatchers cannot both fill the same free slots.
+      // Lock the endpoint row so two dispatchers cannot both fill the same free slots. NO KEY UPDATE does not
+      // conflict with the lock a foreign key check takes, so an uncommitted delivery insert does not stop claims.
       var ep = jdbc.sql("""
           SELECT url, secret, CASE WHEN previous_secret_expires_at > now() THEN previous_secret END, max_concurrency, ordering,
                  (circuit_open_until IS NULL OR circuit_open_until <= now()) AS closed_or_half_open,
                  (circuit_open_until IS NOT NULL) AS half_open
-          FROM endpoint WHERE id = ? FOR UPDATE SKIP LOCKED
+          FROM endpoint WHERE id = ? FOR NO KEY UPDATE SKIP LOCKED
           """).param(endpointId).query((rs, i) -> new Object[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5), rs.getBoolean(6), rs.getBoolean(7)}).optional();
       if (ep.isEmpty() || !(Boolean) ep.get()[5]) return List.<Claimed>of();
       Object[] e = ep.get();
-      // Entities with a request in flight, in any lane. Claims of this endpoint are serialized by the row lock above.
-      List<String> busy = new ArrayList<>(jdbc.sql("SELECT entity_id FROM delivery WHERE endpoint_id = ? AND status = 'ready' AND locked_until > now()")
-          .param(endpointId).query(String.class).list());
-      int inFlight = busy.size();
+      String ordering = (String) e[4];
+      boolean unordered = ordering.equals("none");
+      LiveQueue known = queues.get(endpointId);
+      LiveQueue queue = known != null && known.ordering().equals(ordering) ? known.copy() : new LiveQueue(ordering);
+      long highest = Sequences.highest(jdbc, endpointId, queue.highestSeen());
+
+      // Requests in flight. Claims of this endpoint are serialized by the row lock above. Live requests are at or
+      // above the queue's floor, or are parked heads; the retry and replay lanes are read in full.
+      queue.checkAgainst(highest);
+      List<String> inFlightEntities = new ArrayList<>(jdbc.sql("""
+          SELECT entity_id FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane = 'live' AND seq >= :floor
+            AND locked_until IS NOT NULL AND locked_until > now()
+          UNION ALL
+          SELECT entity_id FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane IN ('retry', 'replay')
+            AND locked_until IS NOT NULL AND locked_until > now()
+          """).param("ep", endpointId).param("floor", queue.floor()).query(String.class).list());
+      List<LiveQueue.Row> parkedHeads = queue.parkedHeads(jdbc, endpointId);
+      parkedHeads.stream().filter(LiveQueue.Row::leased).forEach(r -> inFlightEntities.add(r.entityId()));
+      Set<String> busy = new HashSet<>(inFlightEntities);
+      int inFlight = inFlightEntities.size();
       int slots = (Integer) e[3] - inFlight;
       if ((Boolean) e[6]) slots = Math.min(slots, 1 - inFlight); // half-open: one probe at a time
-      List<String> secrets = e[2] == null ? List.of((String) e[1]) : List.of((String) e[1], (String) e[2]);
-      List<Claimed> out = new ArrayList<>();
-      for (String lane : List.of("live", "retry", "replay")) {
-        int limit = Math.min(slots - out.size(), config.batch());
-        if (lane.equals("replay") && limit > 0) limit = replayBucket.take(limit);
-        if (limit <= 0) continue;
-        // The candidate ids are computed once (ARRAY subquery), then leased. No join, so the cost of a claim does
-        // not depend on the planner's row estimates, which lag badly right after a large replay is queued.
-        // Claimers of one endpoint are serialized by the endpoint row lock; the outer conditions recheck each row.
-        var rows = jdbc.sql("""
-            UPDATE delivery d SET locked_until = now() + make_interval(secs => :lease)
-            WHERE d.id = ANY (ARRAY(""" + candidates(e[4].toString(), lane) + """
-              )) AND d.status = 'ready' AND (d.locked_until IS NULL OR d.locked_until < now())
-            RETURNING d.id, d.event_id, d.payload, d.attempts, d.lane, d.entity_id
-            """)
-            .param("lease", config.lease().toMillis() / 1000.0).param("ep", endpointId).param("lane", lane)
-            .param("n", limit).param("busy", busy.toArray(String[]::new))
-            .query((rs, i) -> new Object[] {rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getString(5), rs.getString(6)}).list();
-        for (Object[] r : rows) busy.add((String) r[5]);
-        for (Object[] r : rows) out.add(new Claimed((Long) r[0], (String) r[1], endpointId, (String) e[0], (String) r[2], (Integer) r[3], (String) r[4], secrets));
+      int want = Math.max(0, Math.min(slots, config.batch()));
+
+      // The live lane is read first and the retry lane after it (see LiveQueue).
+      List<LiveQueue.Row> retries = new ArrayList<>();
+      List<LiveQueue.Row> live = queue.scan(jdbc, endpointId, parkedHeads, highest, () -> {
+        if (unordered) return Map.of();
+        retries.clear();
+        retries.addAll(requeued(endpointId, false, want));
+        Map<String, Long> heads = new HashMap<>();
+        retries.forEach(r -> heads.put(r.entityId(), r.seq()));
+        return heads;
+      }, busy, want);
+      if (unordered) retries.addAll(requeued(endpointId, true, want));
+      AfterCommit.run(() -> queues.put(endpointId, queue));
+
+      List<Long> ids = new ArrayList<>();
+      Set<String> taken = new HashSet<>(); // the lanes can offer the same entity
+      select(ids, taken, live, busy, unordered, Math.min(want, slots));
+      if (!retries.isEmpty()) {
+        select(ids, taken, retryable(endpointId, ordering, queue, retries), busy, unordered, Math.min(want, slots - ids.size()));
       }
-      return out;
+      int replayRoom = Math.min(want, slots - ids.size());
+      if (replayRoom > 0) {
+        List<LiveQueue.Row> replays = replayable(endpointId, unordered, busy, taken, replayRoom);
+        int allowed = replays.isEmpty() ? 0 : replayBucket.take(replays.size());
+        select(ids, taken, replays, busy, unordered, allowed);
+      }
+      if (ids.isEmpty()) return List.<Claimed>of();
+      List<String> secrets = e[2] == null ? List.of((String) e[1]) : List.of((String) e[1], (String) e[2]);
+      // "Not finished" is written this way on purpose: with status = 'ready' the planner may look these ids up in a
+      // partial index on pending rows, which after an ANALYZE of an empty queue it believes to be tiny.
+      return jdbc.sql("""
+          UPDATE delivery SET locked_until = now() + make_interval(secs => :lease)
+          WHERE id = ANY (:ids) AND status <> 'done' AND status <> 'dead' AND (locked_until IS NULL OR locked_until < now())
+          RETURNING id, event_id, payload, attempts, lane
+          """)
+          .param("lease", config.lease().toMillis() / 1000.0).param("ids", ids.toArray(Long[]::new))
+          .query((rs, i) -> new Claimed(rs.getLong(1), rs.getString(2), endpointId, (String) e[0], rs.getString(3), rs.getInt(4), rs.getString(5), secrets))
+          .list();
     });
   }
 
   /**
-   * SQL selecting the ids this lane may claim now, lowest sequence first. Ordering "none": any due delivery.
-   * Otherwise a delivery must be first in its queue and its entity must have no request in flight. Live and retry
-   * deliveries form one queue per entity ("entity") or per endpoint ("endpoint"). Replayed deliveries do not wait
-   * for that queue; among themselves they form one queue per entity.
+   * Replayed deliveries that may go now, lowest sequence first; for ordered endpoints only the first pending replay
+   * of each entity. Reads in sequence order until it has max of them.
    */
-  static String candidates(String ordering, String lane) {
-    String due = " h.lane = :lane AND h.next_attempt_at <= now() AND (h.locked_until IS NULL OR h.locked_until < now()) ";
-    String ready = " FROM delivery WHERE endpoint_id = :ep AND status = 'ready' ";
-    if (ordering.equals("none")) {
-      return "SELECT h.id FROM delivery h WHERE h.endpoint_id = :ep AND h.status = 'ready' AND" + due + "ORDER BY h.seq LIMIT :n";
+  private List<LiveQueue.Row> replayable(String endpointId, boolean unordered, Set<String> busy, Set<String> taken, int max) {
+    List<LiveQueue.Row> out = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
+    long from = 0;
+    for (int page = 100; ; page = Math.min(page * 2, 5_000)) {
+      List<LiveQueue.Row> rows = jdbc.sql("SELECT " + LiveQueue.Row.COLUMNS
+              + " FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane = 'replay' AND seq >= :from ORDER BY seq LIMIT :page")
+          .param("ep", endpointId).param("from", from).param("page", page).query((rs, i) -> LiveQueue.Row.of(rs)).list();
+      for (LiveQueue.Row r : rows) {
+        boolean head = unordered || seen.add(r.entityId());
+        if (head && r.due() && !r.leased() && (unordered || !busy.contains(r.entityId()) && !taken.contains(r.entityId()))) out.add(r);
+        if (out.size() == max) return out;
+      }
+      if (rows.size() < page) return out;
+      from = rows.getLast().seq() + 1;
     }
-    String free = "AND h.entity_id <> ALL (:busy) ";
-    if (ordering.equals("endpoint") && !lane.equals("replay")) {
-      return "SELECT h.id FROM (SELECT *" + ready + "AND lane <> 'replay' ORDER BY seq LIMIT 1) h WHERE" + due + free + "LIMIT :n";
+  }
+
+  /**
+   * Pending deliveries of the retry lane. Ordered endpoints: the first one of each entity, all of them, because each
+   * blocks later live deliveries of its entity. Unordered: those due now, up to max. The cost grows with the
+   * retry lane's own history.
+   */
+  private List<LiveQueue.Row> requeued(String endpointId, boolean unordered, int max) {
+    String from = " FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane = 'retry' ";
+    String sql = unordered
+        ? "SELECT " + LiveQueue.Row.COLUMNS + from + "AND next_attempt_at <= now() AND (locked_until IS NULL OR locked_until < now()) ORDER BY seq LIMIT :max"
+        : "SELECT * FROM (SELECT DISTINCT ON (entity_id) " + LiveQueue.Row.COLUMNS + from + "ORDER BY entity_id, seq) h ORDER BY seq";
+    var query = jdbc.sql(sql).param("ep", endpointId);
+    if (unordered) query = query.param("max", max);
+    return query.query((rs, i) -> LiveQueue.Row.of(rs)).list();
+  }
+
+  /** Retry heads that are due and have no earlier pending live delivery to wait for. */
+  private List<LiveQueue.Row> retryable(String endpointId, String ordering, LiveQueue queue, List<LiveQueue.Row> retries) {
+    List<LiveQueue.Row> due = retries.stream().filter(r -> r.due() && !r.leased()).toList();
+    if (ordering.equals("none")) return due;
+    if (ordering.equals("endpoint")) {
+      // Only the oldest pending delivery of the endpoint may go. The floor is the oldest pending live one.
+      LiveQueue.Row oldest = retries.getFirst();
+      return due.contains(oldest) && !livePending(endpointId, null, queue.floor(), oldest.seq()) ? List.of(oldest) : List.of();
     }
-    String queue = lane.equals("replay") ? "AND lane = 'replay' " : "AND lane <> 'replay' ";
-    return "SELECT h.id FROM (SELECT DISTINCT ON (entity_id) *" + ready + queue + "ORDER BY entity_id, seq) h WHERE" + due + free
-        + "ORDER BY h.seq LIMIT :n";
+    return due.stream()
+        .filter(r -> !queue.parkedBefore(r.entityId(), r.seq()) && !livePending(endpointId, r.entityId(), queue.floor(), r.seq()))
+        .limit(config.batch()) // lazy: a failing endpoint may have thousands of retries waiting
+        .toList();
+  }
+
+  private boolean livePending(String endpointId, String entityId, long from, long before) {
+    if (from >= before) return false;
+    return jdbc.sql("""
+        SELECT EXISTS (SELECT 1 FROM delivery WHERE endpoint_id = :ep AND status = 'ready' AND lane = 'live'
+                       AND seq >= :from AND seq < :before AND (cast(:entity AS text) IS NULL OR entity_id = :entity))
+        """).param("ep", endpointId).param("from", from).param("before", before).param("entity", entityId).query(Boolean.class).single();
+  }
+
+  private static void select(List<Long> ids, Set<String> taken, List<LiveQueue.Row> rows, Set<String> busy, boolean unordered, int max) {
+    int added = 0;
+    for (LiveQueue.Row r : rows) {
+      if (added >= max) return;
+      if (unordered || !busy.contains(r.entityId()) && taken.add(r.entityId())) {
+        ids.add(r.id());
+        added++;
+      }
+    }
   }
 
   private int send(Claimed c) throws Exception {

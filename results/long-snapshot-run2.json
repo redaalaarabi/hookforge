@@ -1,12 +1,12 @@
 {
   "scenario" : "long-snapshot",
   "run" : 2,
-  "commit" : "6cfedd6e9318045888502ee16d542b39377146b4",
-  "finished_at" : "2026-12-30T12:20:32.218750238Z",
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T01:09:19.374265357Z",
   "hardware" : {
     "cpus_visible_to_jvm" : 8,
     "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
-    "memory_total" : "32317648 kB",
+    "memory_total" : "32317640 kB",
     "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
     "java" : "Amazon.com Inc. 25.0.5.1",
     "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
@@ -20,34 +20,34 @@
   },
   "metrics" : {
     "control" : {
-      "claim_round_p50_ms" : 0.2,
-      "claim_round_p99_ms" : 8.25,
-      "claim_rounds" : 166775,
+      "claim_round_p50_ms" : 5.92,
+      "claim_round_p99_ms" : 11.96,
+      "claim_rounds" : 104460,
       "delivery_latency" : {
         "count" : 450020,
-        "p50_ms" : 12.85,
-        "p95_ms" : 18.59,
-        "p99_ms" : 22.64,
-        "max_ms" : 303.12
+        "p50_ms" : 17.62,
+        "p95_ms" : 23.16,
+        "p99_ms" : 25.73,
+        "max_ms" : 301.7
       },
       "deliveries_not_done_at_end" : 0,
       "events_not_relayed_at_end" : 0,
       "table_delivery" : {
-        "dead_tuples" : 64188,
-        "live_tuples" : 450170,
-        "total_size_bytes" : 226009088,
-        "autovacuum_runs" : 9
+        "dead_tuples" : 59963,
+        "live_tuples" : 450018,
+        "total_size_bytes" : 190652416,
+        "autovacuum_runs" : 12
       },
       "table_outbox" : {
-        "dead_tuples" : 20,
-        "live_tuples" : 45051,
-        "total_size_bytes" : 9216000,
-        "autovacuum_runs" : 9
+        "dead_tuples" : 451,
+        "live_tuples" : 45003,
+        "total_size_bytes" : 9412608,
+        "autovacuum_runs" : 8
       },
       "table_attempt_default" : {
         "dead_tuples" : 0,
-        "live_tuples" : 449742,
-        "total_size_bytes" : 45228032,
+        "live_tuples" : 449290,
+        "total_size_bytes" : 45096960,
         "autovacuum_runs" : 9
       },
       "table_endpoint" : {
@@ -57,42 +57,42 @@
         "autovacuum_runs" : 0
       },
       "table_sequence_counter" : {
-        "dead_tuples" : 20,
+        "dead_tuples" : 0,
         "live_tuples" : 10,
-        "total_size_bytes" : 81920,
-        "autovacuum_runs" : 9
+        "total_size_bytes" : 3129344,
+        "autovacuum_runs" : 15
       }
     },
     "with_open_repeatable_read_transaction" : {
-      "claim_round_p50_ms" : 51.68,
-      "claim_round_p99_ms" : 289.27,
-      "claim_rounds" : 14854,
+      "claim_round_p50_ms" : 7.13,
+      "claim_round_p99_ms" : 13.52,
+      "claim_rounds" : 95108,
       "delivery_latency" : {
-        "count" : 70521,
-        "p50_ms" : 309.89,
-        "p95_ms" : 116656.07,
-        "p99_ms" : 589160.32,
-        "max_ms" : 830089.59
+        "count" : 450010,
+        "p50_ms" : 18.59,
+        "p95_ms" : 24.3,
+        "p99_ms" : 27.08,
+        "max_ms" : 346.07
       },
-      "deliveries_not_done_at_end" : 275779,
-      "events_not_relayed_at_end" : 10371,
+      "deliveries_not_done_at_end" : 0,
+      "events_not_relayed_at_end" : 0,
       "table_delivery" : {
-        "dead_tuples" : 141082,
-        "live_tuples" : 346300,
-        "total_size_bytes" : 244015104,
+        "dead_tuples" : 900639,
+        "live_tuples" : 449244,
+        "total_size_bytes" : 531226624,
         "autovacuum_runs" : 15
       },
       "table_outbox" : {
-        "dead_tuples" : 34630,
-        "live_tuples" : 45037,
-        "total_size_bytes" : 13008896,
+        "dead_tuples" : 45002,
+        "live_tuples" : 45000,
+        "total_size_bytes" : 13811712,
         "autovacuum_runs" : 15
       },
       "table_attempt_default" : {
         "dead_tuples" : 0,
-        "live_tuples" : 70564,
-        "total_size_bytes" : 7192576,
-        "autovacuum_runs" : 4
+        "live_tuples" : 450010,
+        "total_size_bytes" : 45121536,
+        "autovacuum_runs" : 9
       },
       "table_endpoint" : {
         "dead_tuples" : 0,
@@ -101,9 +101,9 @@
         "autovacuum_runs" : 0
       },
       "table_sequence_counter" : {
-        "dead_tuples" : 346300,
+        "dead_tuples" : 350440,
         "live_tuples" : 10,
-        "total_size_bytes" : 18292736,
+        "total_size_bytes" : 42778624,
         "autovacuum_runs" : 15
       }
     }

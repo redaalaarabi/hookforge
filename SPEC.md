@@ -19,8 +19,8 @@ Related documentation:
 
 ## Design
 
-- **Outbox.** The business change and the event are written in one transaction. The relay claims unprocessed rows with `FOR UPDATE SKIP LOCKED`. It never polls by `id > last_seen`, which skips rows that commit late.
-- **Gapless sequence.** At fan-out, after subscription filtering, assign a sequence per (endpoint, lane) from a locked counter row. A Postgres `SEQUENCE` leaves gaps on rollback and cannot be used.
+- **Outbox.** The business change and the event are written in one transaction. The relay claims unprocessed rows with `FOR UPDATE SKIP LOCKED`. Polling by `id > last_seen` alone would skip rows that commit late, so where the relay starts from a remembered id it also rereads the rows of every transaction that had not finished when it last looked.
+- **Gapless sequence.** At fan-out, after subscription filtering, assign a sequence per (endpoint, lane) from a counter table that only one relay writes at a time, in the same transaction. A Postgres `SEQUENCE` leaves gaps on rollback and cannot be used.
 - **Checkpoints.** Periodically send a signed message with the highest assigned sequence and the ranges still pending. The receiver computes `missing = assigned - received - pending`, so a lost final event is also found.
 - **Receiver library** (Java and TypeScript). Records the sequence in the same transaction as its side effect, reports missing ranges, and requests redelivery.
 - **Entity ordering.** At most one delivery in flight per (endpoint, entity). Other entities continue. Each event carries an entity version so a late request cannot overwrite newer state.

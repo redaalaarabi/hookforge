@@ -1,12 +1,12 @@
 {
   "scenario" : "detection-time",
   "run" : 1,
-  "commit" : "6cfedd6e9318045888502ee16d542b39377146b4",
-  "finished_at" : "2026-12-30T10:39:54.639542612Z",
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T02:00:55.343999388Z",
   "hardware" : {
     "cpus_visible_to_jvm" : 8,
     "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
-    "memory_total" : "32317648 kB",
+    "memory_total" : "32317640 kB",
     "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
     "java" : "Amazon.com Inc. 25.0.5.1",
     "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
@@ -21,14 +21,14 @@
     "detection_time_definition" : "from the moment the receiver discards an event to the moment the receiver has stored the next checkpoint and computed it as missing"
   },
   "metrics" : {
-    "events_published" : 5002,
+    "events_published" : 5001,
     "events_discarded_silently" : 53,
     "discards_detected" : 53,
-    "events_applied_at_end" : 5002,
+    "events_applied_at_end" : 5001,
     "all_repaired" : true,
-    "detection_p50_ms" : 604.75,
-    "detection_p95_ms" : 974.0,
-    "detection_max_ms" : 1003.34,
+    "detection_p50_ms" : 649.55,
+    "detection_p95_ms" : 969.61,
+    "detection_max_ms" : 999.12,
     "seconds_from_last_publish_to_all_applied" : 1.2
   }
 }

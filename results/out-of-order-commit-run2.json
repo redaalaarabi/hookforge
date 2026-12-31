@@ -1,12 +1,12 @@
 {
   "scenario" : "out-of-order-commit",
   "run" : 2,
-  "commit" : "6cfedd6e9318045888502ee16d542b39377146b4",
-  "finished_at" : "2026-12-30T10:41:18.318706290Z",
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T02:02:18.453352166Z",
   "hardware" : {
     "cpus_visible_to_jvm" : 8,
     "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
-    "memory_total" : "32317648 kB",
+    "memory_total" : "32317640 kB",
     "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
     "java" : "Amazon.com Inc. 25.0.5.1",
     "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
@@ -19,8 +19,8 @@
   },
   "metrics" : {
     "events_committed" : 8000,
-    "cursor_reader_saw" : 2727,
-    "cursor_reader_lost" : 5273,
+    "cursor_reader_saw" : 2691,
+    "cursor_reader_lost" : 5309,
     "relay_saw" : 8000,
     "relay_lost" : 0
   }

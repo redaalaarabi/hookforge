@@ -1,12 +1,12 @@
 {
   "scenario" : "detection-time",
   "run" : 3,
-  "commit" : "6cfedd6e9318045888502ee16d542b39377146b4",
-  "finished_at" : "2026-12-30T10:40:54.284469005Z",
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T02:01:55.444589653Z",
   "hardware" : {
     "cpus_visible_to_jvm" : 8,
     "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
-    "memory_total" : "32317648 kB",
+    "memory_total" : "32317640 kB",
     "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
     "java" : "Amazon.com Inc. 25.0.5.1",
     "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
@@ -26,9 +26,9 @@
     "discards_detected" : 51,
     "events_applied_at_end" : 5002,
     "all_repaired" : true,
-    "detection_p50_ms" : 563.05,
-    "detection_p95_ms" : 947.29,
-    "detection_max_ms" : 1003.52,
+    "detection_p50_ms" : 487.74,
+    "detection_p95_ms" : 934.9,
+    "detection_max_ms" : 959.45,
     "seconds_from_last_publish_to_all_applied" : 1.2
   }
 }
