@@ -1,0 +1,35 @@
+# Raw totals of the 180 s bisect runs: <code>-<run>: published and delivered. Runs that overlapped another run are left out.
+commits/deb109e-1 seconds=180 published=9002 delivered=82756
+commits/deb109e-2 seconds=180 published=9001 delivered=81628
+alt/deb109e-3 seconds=180 published=9001 delivered=83138
+alt/deb109e-4 seconds=180 published=9001 delivered=82910
+alt/deb109e-5 seconds=180 published=9002 delivered=83117
+alt/deb109e-6 seconds=180 published=9002 delivered=83311
+alt/deb109e-7 seconds=180 published=9002 delivered=83302
+commits/e102f43-1 seconds=180 published=9002 delivered=83037
+commits/e102f43-2 seconds=180 published=9001 delivered=82937
+commits/bb1b27f-1 seconds=180 published=9002 delivered=70908
+commits/bb1b27f-2 seconds=180 published=9001 delivered=82880
+commits/365f180-1 seconds=180 published=9002 delivered=82878
+commits/365f180-2 seconds=180 published=9001 delivered=82550
+alt/365f180-1 seconds=180 published=9002 delivered=82506
+alt/365f180-2 seconds=180 published=9001 delivered=39294
+alt/365f180-3 seconds=180 published=9001 delivered=39480
+alt/fed2c0b-1 seconds=180 published=9001 delivered=86967
+alt/fed2c0b-2 seconds=180 published=9002 delivered=53737
+alt/fed2c0b-3 seconds=180 published=9001 delivered=87399
+clean/6cfedd6-1 seconds=180 published=9001 delivered=55163
+clean/6cfedd6-2 seconds=180 published=9002 delivered=87138
+clean/6cfedd6-nokeyupdate-1 seconds=180 published=9001 delivered=89832
+clean/6cfedd6-nokeyupdate-2 seconds=180 published=9001 delivered=89877
+
+# 120 s runs of 365f180 with slow statements explained
+catch/run-1 seconds=120 published=6001 delivered=59870
+catch/run-2 seconds=120 published=6002 delivered=59810
+catch/run-3 seconds=120 published=6001 delivered=30352
+
+# The 30 s window ending at 90 s of alt/365f180-2, a collapsed run
+== t=90s published_in_window=1499 delivered_in_window=480 claim_round_ms p50/p99=9.8/3898.3 relay_batch_ms p50/p99=2166.7/9954.6
+      4309 calls    27372 ms       24 blocks/call  INSERT INTO delivery (event_id, endpoint_id, event_type, entity_id, entity_version, payload, seq) VALUES ($1, 
+        59 calls    26918 ms   368169 blocks/call  UPDATE delivery d SET locked_until = now() + make_interval(secs => $1) FROM (SELECT x.id FROM delivery x WHERE
+       110 calls      876 ms     6114 blocks/call  SELECT DISTINCT d.endpoint_id FROM delivery d JOIN endpoint e ON e.id = d.endpoint_id WHERE d.status = $1 AND 

@@ -26,7 +26,7 @@ taken by `auto_explain` while the transaction was open).
 
 ## Between `deb109e` and `6cfedd6`
 
-Deliveries finished out of about 90000 published in 180 s, one number per run. Runs that overlapped another run are left out.
+Deliveries finished out of about 90000 published in 180 s, one number per run ([bisect-runs.txt](bisect-runs.txt)). Runs that overlapped another run are left out.
 
 | Code | What changed | Deliveries finished per run |
 |---|---|---|
@@ -57,12 +57,12 @@ from the final code.
 
 | 30 s window ending at | 30 s | 240 s |
 |---|---|---|
-| Deliveries finished in the window (15000 published) | 14990 | 15010 |
+| Deliveries finished in the window (15000 published) | 14980 | 14990 |
 | Pages per call, lease statement | 25 | 30 |
-| Pages per call, endpoints with work | 156 | 71 |
+| Pages per call, endpoints with work | 154 | 71 |
 | Lock waits over 50 ms (whole run) | | 0 |
 
-The tables and indexes still grow as much as before: 240020 dead tuples in `delivery` at the end. The queries no longer pass over them.
+The tables and indexes still grow as much as before: 240040 dead tuples in `delivery` at the end. The queries no longer pass over them.
 
 ## What CI found afterwards
 

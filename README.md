@@ -56,7 +56,7 @@ PostgreSQL cannot remove old row versions while any transaction that could still
 
 **What went wrong.** An earlier version looked for work from the start of its indexes every time. The dead entry of every delivery finished since the long transaction began was still there, so each lookup read more than the one before. In the 15-minute test that version finished 70521 to 95308 deliveries with the transaction open, against 450020 without it, and delivery p99 was 540 to 589 seconds (measured at commit `6cfedd6`). The current version finishes 450010 with it open, at a p99 of 26.94 to 28.67 ms ([tables below](#benchmarks)). Found with a transaction open:
 
-- The claim, the relay's counter update and the search for endpoints with work each read thousands of pages per call, and the number kept rising.
+- After four minutes, the claim and the search for endpoints with work each read more than 12000 pages per call, and the relay's counter update 771. All were still rising.
 - The dispatcher locked each endpoint row `FOR UPDATE`, which conflicts with the lock PostgreSQL takes on that row when a delivery is inserted. A dispatcher skipped endpoints whose deliveries the relay was still inserting.
 - Some runs also collapsed. After PostgreSQL gathered statistics at a moment when the queue was empty, it picked a plan for the claim that compares every pending delivery with every dead entry.
 - These faults were there before the changes made during review: the claim from before them picks the same bad plan under the same statistics. The evidence is in [docs/long-snapshot](docs/long-snapshot/README.md).
