@@ -202,7 +202,7 @@ Not run. No result file.
 
 - A transaction that stays open for a long time, in any session of the same database, stops PostgreSQL from removing dead rows. See [Long-running transactions](#long-running-transactions).
 - Only one relay assigns sequence numbers at a time.
-- A claim reads all of an endpoint's retry and replay queues, and in entity FIFO mode up to 100,000 waiting deliveries are remembered in memory per endpoint.
+- A claim reads an endpoint's whole retry queue, and reads its replay queue from the start until it has enough to send. In entity FIFO mode up to 100,000 waiting deliveries are remembered in memory per endpoint. Each claim looks up the first waiting delivery of every entity remembered.
 - Checkpoints are sent to endpoints one after another, so slow endpoints delay the others.
 - `Receiver.missing` checks every sequence number up to the highest assigned on each call.
 - The replay rate limit applies per dispatcher instance.
