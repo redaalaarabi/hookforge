@@ -133,7 +133,7 @@ All result files were measured at commit `569576a60b0651d09ba405b865bb783bc6bed6
 
 | Test | Outcome | What the runs show |
 |---|---|---|
-| Kill the dispatcher process 100 times | Not run | No result file. |
+| Kill the dispatcher process 100 times | Met | Events never received: 0. Duplicate rate: 2.37 to 2.86 percent. Kills that left deliveries in flight: 100 of 100. |
 | Crash between commit and relay | Not run | No result file. |
 | Drop the final N events | Not run | No result file. |
 | Receiver returns 200 and discards 1% | Not run | No result file. |
@@ -147,7 +147,21 @@ All result files were measured at commit `569576a60b0651d09ba405b865bb783bc6bed6
 
 #### Kill the dispatcher process 100 times
 
-Not run. No result file.
+Source: `results/process-kill-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317640 kB RAM, PostgreSQL 18.7. Container limits: none.
+
+Parameters: events = 10000; kills = 100; kill_signal = SIGKILL (Process.destroyForcibly); receiver_delay_ms = 20; lease_seconds = 3; kill_timing = 0 to 100 ms after the new process has claimed deliveries
+
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| processes_killed | 100 | 100 | 100 | 100 | 100 to 100 |
+| kills_that_left_deliveries_in_flight | 100 | 100 | 100 | 100 | 100 to 100 |
+| deliveries_done_when_kills_ended | 0 | 0 | 0 | 0 | 0 to 0 |
+| deliveries_done_at_end | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| events_never_received | 0 | 0 | 0 | 0 | 0 to 0 |
+| requests_received | 10237 | 10286 | 10254 | 10254 | 10237 to 10286 |
+| unique_events_received | 10000 | 10000 | 10000 | 10000 | 10000 to 10000 |
+| duplicate_requests | 237 | 286 | 254 | 254 | 237 to 286 |
+| duplicate_rate_percent | 2.37 | 2.86 | 2.54 | 2.54 | 2.37 to 2.86 |
 
 #### Crash between commit and relay
 

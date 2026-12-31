@@ -1,0 +1,34 @@
+{
+  "scenario" : "process-kill",
+  "run" : 1,
+  "commit" : "569576a60b0651d09ba405b865bb783bc6bed616",
+  "finished_at" : "2026-12-31T01:45:33.008679273Z",
+  "hardware" : {
+    "cpus_visible_to_jvm" : 8,
+    "cpu_model" : "Intel(R) Xeon(R) Platinum 8488C",
+    "memory_total" : "32317640 kB",
+    "os" : "Linux 6.1.192-240.417.amzn2023.x86_64",
+    "java" : "Amazon.com Inc. 25.0.5.1",
+    "postgresql" : "18.7 (embedded binaries from io.zonky.test.postgres, default configuration)",
+    "container_limits" : "none: Docker is not available in the benchmark environment, so no fixed CPU or memory limits were applied"
+  },
+  "params" : {
+    "events" : 10000,
+    "kills" : 100,
+    "kill_signal" : "SIGKILL (Process.destroyForcibly)",
+    "receiver_delay_ms" : 20,
+    "lease_seconds" : 3,
+    "kill_timing" : "0 to 100 ms after the new process has claimed deliveries"
+  },
+  "metrics" : {
+    "processes_killed" : 100,
+    "kills_that_left_deliveries_in_flight" : 100,
+    "deliveries_done_when_kills_ended" : 0,
+    "deliveries_done_at_end" : 10000,
+    "events_never_received" : 0,
+    "requests_received" : 10237,
+    "unique_events_received" : 10000,
+    "duplicate_requests" : 237,
+    "duplicate_rate_percent" : 2.37
+  }
+}
