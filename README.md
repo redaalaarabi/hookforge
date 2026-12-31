@@ -140,7 +140,7 @@ All result files were measured at commit `569576a60b0651d09ba405b865bb783bc6bed6
 | Transactions commit out of order | Not run | No result file. |
 | One of 200 endpoints hangs | Not run | No result file. |
 | Unordered, entity FIFO, endpoint FIFO | Not run | No result file. |
-| Open REPEATABLE READ transaction under load | Measured | Control, then with the transaction open. `delivery` dead tuples: 45 to 59963, then 900608 to 900639. `delivery` size in bytes: 190652416 to 192462848, then 529997824 to 531226624. Claim round p99: 11.83 to 11.96 ms, then 13.52 to 15.24 ms. Delivery p99, counting finished deliveries only: 25.49 to 25.73 ms, then 27.08 to 28.67 ms. Deliveries finished: 450020, then 450010. Fanned out but not delivered at the end: 0, then 0. Events never fanned out: 0, then 0. |
+| Open REPEATABLE READ transaction under load | Measured | Control, then with the transaction open. `delivery` dead tuples: 45 to 59974, then 900608 to 901357. `delivery` size in bytes: 190390272 to 192462848, then 529997824 to 531226624. Claim round p99: 11.72 to 11.96 ms, then 13.52 to 15.24 ms. Delivery p99, counting finished deliveries only: 25.22 to 25.73 ms, then 26.94 to 28.67 ms. Deliveries finished: 450010 to 450020, then 450010. Fanned out but not delivered at the end: 0, then 0. Events never fanned out: 0, then 0. |
 | Replay 10,000 during live traffic | Not run | No result file. |
 
 ### All measurements
@@ -175,72 +175,72 @@ Not run. No result file.
 
 #### Open REPEATABLE READ transaction under load
 
-Source: `results/long-snapshot-run*.json`, 2 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317640 kB RAM, PostgreSQL 18.7. Container limits: none.
+Source: `results/long-snapshot-run*.json`, 3 runs. Hardware: 8 CPUs (Intel(R) Xeon(R) Platinum 8488C), 32317640 kB RAM, PostgreSQL 18.7. Container limits: none.
 
 Parameters: seconds_per_phase = 900; endpoints = 10; events_per_second = 50; deliveries_per_second = 500
 
-| Metric | Run 1 | Run 2 | Median | Min to max |
-|---|---|---|---|---|
-| control.claim_round_p50_ms | 5.75 | 5.92 | 5.84 | 5.75 to 5.92 |
-| control.claim_round_p99_ms | 11.83 | 11.96 | 11.9 | 11.83 to 11.96 |
-| control.claim_rounds | 106246 | 104460 | 105353 | 104460 to 106246 |
-| control.delivery_latency.count | 450020 | 450020 | 450020 | 450020 to 450020 |
-| control.delivery_latency.p50_ms | 17.46 | 17.62 | 17.54 | 17.46 to 17.62 |
-| control.delivery_latency.p95_ms | 22.95 | 23.16 | 23.06 | 22.95 to 23.16 |
-| control.delivery_latency.p99_ms | 25.49 | 25.73 | 25.61 | 25.49 to 25.73 |
-| control.delivery_latency.max_ms | 303.38 | 301.7 | 302.54 | 301.7 to 303.38 |
-| control.deliveries_not_done_at_end | 0 | 0 | 0 | 0 to 0 |
-| control.events_not_relayed_at_end | 0 | 0 | 0 | 0 to 0 |
-| control.table_delivery.dead_tuples | 45 | 59963 | 30004 | 45 to 59963 |
-| control.table_delivery.live_tuples | 450020 | 450018 | 450019 | 450018 to 450020 |
-| control.table_delivery.total_size_bytes | 192462848 | 190652416 | 191557632 | 190652416 to 192462848 |
-| control.table_delivery.autovacuum_runs | 13 | 12 | 12.5 | 12 to 13 |
-| control.table_outbox.dead_tuples | 475 | 451 | 463 | 451 to 475 |
-| control.table_outbox.live_tuples | 45025 | 45003 | 45014 | 45003 to 45025 |
-| control.table_outbox.total_size_bytes | 9437184 | 9412608 | 9424896 | 9412608 to 9437184 |
-| control.table_outbox.autovacuum_runs | 8 | 8 | 8 | 8 to 8 |
-| control.table_attempt_default.dead_tuples | 0 | 0 | 0 | 0 to 0 |
-| control.table_attempt_default.live_tuples | 448949 | 449290 | 449119.5 | 448949 to 449290 |
-| control.table_attempt_default.total_size_bytes | 45154304 | 45096960 | 45125632 | 45096960 to 45154304 |
-| control.table_attempt_default.autovacuum_runs | 9 | 9 | 9 | 9 to 9 |
-| control.table_endpoint.dead_tuples | 0 | 0 | 0 | 0 to 0 |
-| control.table_endpoint.live_tuples | 10 | 10 | 10 | 10 to 10 |
-| control.table_endpoint.total_size_bytes | 32768 | 32768 | 32768 | 32768 to 32768 |
-| control.table_endpoint.autovacuum_runs | 0 | 0 | 0 | 0 to 0 |
-| control.table_sequence_counter.dead_tuples | 0 | 0 | 0 | 0 to 0 |
-| control.table_sequence_counter.live_tuples | 10 | 10 | 10 | 10 to 10 |
-| control.table_sequence_counter.total_size_bytes | 3203072 | 3129344 | 3166208 | 3129344 to 3203072 |
-| control.table_sequence_counter.autovacuum_runs | 15 | 15 | 15 | 15 to 15 |
-| with_open_repeatable_read_transaction.claim_round_p50_ms | 7.08 | 7.13 | 7.11 | 7.08 to 7.13 |
-| with_open_repeatable_read_transaction.claim_round_p99_ms | 15.24 | 13.52 | 14.38 | 13.52 to 15.24 |
-| with_open_repeatable_read_transaction.claim_rounds | 92608 | 95108 | 93858 | 92608 to 95108 |
-| with_open_repeatable_read_transaction.delivery_latency.count | 450010 | 450010 | 450010 | 450010 to 450010 |
-| with_open_repeatable_read_transaction.delivery_latency.p50_ms | 18.96 | 18.59 | 18.77 | 18.59 to 18.96 |
-| with_open_repeatable_read_transaction.delivery_latency.p95_ms | 25.68 | 24.3 | 24.99 | 24.3 to 25.68 |
-| with_open_repeatable_read_transaction.delivery_latency.p99_ms | 28.67 | 27.08 | 27.88 | 27.08 to 28.67 |
-| with_open_repeatable_read_transaction.delivery_latency.max_ms | 304.81 | 346.07 | 325.44 | 304.81 to 346.07 |
-| with_open_repeatable_read_transaction.deliveries_not_done_at_end | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.events_not_relayed_at_end | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_delivery.dead_tuples | 900608 | 900639 | 900623.5 | 900608 to 900639 |
-| with_open_repeatable_read_transaction.table_delivery.live_tuples | 449443 | 449244 | 449343.5 | 449244 to 449443 |
-| with_open_repeatable_read_transaction.table_delivery.total_size_bytes | 529997824 | 531226624 | 530612224 | 529997824 to 531226624 |
-| with_open_repeatable_read_transaction.table_delivery.autovacuum_runs | 15 | 15 | 15 | 15 to 15 |
-| with_open_repeatable_read_transaction.table_outbox.dead_tuples | 45028 | 45002 | 45015 | 45002 to 45028 |
-| with_open_repeatable_read_transaction.table_outbox.live_tuples | 44999 | 45000 | 44999.5 | 44999 to 45000 |
-| with_open_repeatable_read_transaction.table_outbox.total_size_bytes | 13754368 | 13811712 | 13783040 | 13754368 to 13811712 |
-| with_open_repeatable_read_transaction.table_outbox.autovacuum_runs | 15 | 15 | 15 | 15 to 15 |
-| with_open_repeatable_read_transaction.table_attempt_default.dead_tuples | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_attempt_default.live_tuples | 450010 | 450010 | 450010 | 450010 to 450010 |
-| with_open_repeatable_read_transaction.table_attempt_default.total_size_bytes | 45031424 | 45121536 | 45076480 | 45031424 to 45121536 |
-| with_open_repeatable_read_transaction.table_attempt_default.autovacuum_runs | 9 | 9 | 9 | 9 to 9 |
-| with_open_repeatable_read_transaction.table_endpoint.dead_tuples | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_endpoint.live_tuples | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_endpoint.total_size_bytes | 32768 | 32768 | 32768 | 32768 to 32768 |
-| with_open_repeatable_read_transaction.table_endpoint.autovacuum_runs | 0 | 0 | 0 | 0 to 0 |
-| with_open_repeatable_read_transaction.table_sequence_counter.dead_tuples | 350290 | 350440 | 350365 | 350290 to 350440 |
-| with_open_repeatable_read_transaction.table_sequence_counter.live_tuples | 10 | 10 | 10 | 10 to 10 |
-| with_open_repeatable_read_transaction.table_sequence_counter.total_size_bytes | 42770432 | 42778624 | 42774528 | 42770432 to 42778624 |
-| with_open_repeatable_read_transaction.table_sequence_counter.autovacuum_runs | 15 | 15 | 15 | 15 to 15 |
+| Metric | Run 1 | Run 2 | Run 3 | Median | Min to max |
+|---|---|---|---|---|---|
+| control.claim_round_p50_ms | 5.75 | 5.92 | 5.81 | 5.81 | 5.75 to 5.92 |
+| control.claim_round_p99_ms | 11.83 | 11.96 | 11.72 | 11.83 | 11.72 to 11.96 |
+| control.claim_rounds | 106246 | 104460 | 105664 | 105664 | 104460 to 106246 |
+| control.delivery_latency.count | 450020 | 450020 | 450010 | 450020 | 450010 to 450020 |
+| control.delivery_latency.p50_ms | 17.46 | 17.62 | 17.52 | 17.52 | 17.46 to 17.62 |
+| control.delivery_latency.p95_ms | 22.95 | 23.16 | 22.84 | 22.95 | 22.84 to 23.16 |
+| control.delivery_latency.p99_ms | 25.49 | 25.73 | 25.22 | 25.49 | 25.22 to 25.73 |
+| control.delivery_latency.max_ms | 303.38 | 301.7 | 336.4 | 303.38 | 301.7 to 336.4 |
+| control.deliveries_not_done_at_end | 0 | 0 | 0 | 0 | 0 to 0 |
+| control.events_not_relayed_at_end | 0 | 0 | 0 | 0 | 0 to 0 |
+| control.table_delivery.dead_tuples | 45 | 59963 | 59974 | 59963 | 45 to 59974 |
+| control.table_delivery.live_tuples | 450020 | 450018 | 450009 | 450018 | 450009 to 450020 |
+| control.table_delivery.total_size_bytes | 192462848 | 190652416 | 190390272 | 190652416 | 190390272 to 192462848 |
+| control.table_delivery.autovacuum_runs | 13 | 12 | 12 | 12 | 12 to 13 |
+| control.table_outbox.dead_tuples | 475 | 451 | 405 | 451 | 405 to 475 |
+| control.table_outbox.live_tuples | 45025 | 45003 | 45004 | 45004 | 45003 to 45025 |
+| control.table_outbox.total_size_bytes | 9437184 | 9412608 | 9396224 | 9412608 | 9396224 to 9437184 |
+| control.table_outbox.autovacuum_runs | 8 | 8 | 8 | 8 | 8 to 8 |
+| control.table_attempt_default.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
+| control.table_attempt_default.live_tuples | 448949 | 449290 | 448934 | 448949 | 448934 to 449290 |
+| control.table_attempt_default.total_size_bytes | 45154304 | 45096960 | 45137920 | 45137920 | 45096960 to 45154304 |
+| control.table_attempt_default.autovacuum_runs | 9 | 9 | 9 | 9 | 9 to 9 |
+| control.table_endpoint.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
+| control.table_endpoint.live_tuples | 10 | 10 | 10 | 10 | 10 to 10 |
+| control.table_endpoint.total_size_bytes | 32768 | 32768 | 32768 | 32768 | 32768 to 32768 |
+| control.table_endpoint.autovacuum_runs | 0 | 0 | 0 | 0 | 0 to 0 |
+| control.table_sequence_counter.dead_tuples | 0 | 0 | 10 | 0 | 0 to 10 |
+| control.table_sequence_counter.live_tuples | 10 | 10 | 10 | 10 | 10 to 10 |
+| control.table_sequence_counter.total_size_bytes | 3203072 | 3129344 | 3096576 | 3129344 | 3096576 to 3203072 |
+| control.table_sequence_counter.autovacuum_runs | 15 | 15 | 15 | 15 | 15 to 15 |
+| with_open_repeatable_read_transaction.claim_round_p50_ms | 7.08 | 7.13 | 6.96 | 7.08 | 6.96 to 7.13 |
+| with_open_repeatable_read_transaction.claim_round_p99_ms | 15.24 | 13.52 | 13.93 | 13.93 | 13.52 to 15.24 |
+| with_open_repeatable_read_transaction.claim_rounds | 92608 | 95108 | 95382 | 95108 | 92608 to 95382 |
+| with_open_repeatable_read_transaction.delivery_latency.count | 450010 | 450010 | 450010 | 450010 | 450010 to 450010 |
+| with_open_repeatable_read_transaction.delivery_latency.p50_ms | 18.96 | 18.59 | 18.62 | 18.62 | 18.59 to 18.96 |
+| with_open_repeatable_read_transaction.delivery_latency.p95_ms | 25.68 | 24.3 | 24.49 | 24.49 | 24.3 to 25.68 |
+| with_open_repeatable_read_transaction.delivery_latency.p99_ms | 28.67 | 27.08 | 26.94 | 27.08 | 26.94 to 28.67 |
+| with_open_repeatable_read_transaction.delivery_latency.max_ms | 304.81 | 346.07 | 294.08 | 304.81 | 294.08 to 346.07 |
+| with_open_repeatable_read_transaction.deliveries_not_done_at_end | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_open_repeatable_read_transaction.events_not_relayed_at_end | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_open_repeatable_read_transaction.table_delivery.dead_tuples | 900608 | 900639 | 901357 | 900639 | 900608 to 901357 |
+| with_open_repeatable_read_transaction.table_delivery.live_tuples | 449443 | 449244 | 448773 | 449244 | 448773 to 449443 |
+| with_open_repeatable_read_transaction.table_delivery.total_size_bytes | 529997824 | 531226624 | 530644992 | 530644992 | 529997824 to 531226624 |
+| with_open_repeatable_read_transaction.table_delivery.autovacuum_runs | 15 | 15 | 15 | 15 | 15 to 15 |
+| with_open_repeatable_read_transaction.table_outbox.dead_tuples | 45028 | 45002 | 45043 | 45028 | 45002 to 45043 |
+| with_open_repeatable_read_transaction.table_outbox.live_tuples | 44999 | 45000 | 45042 | 45000 | 44999 to 45042 |
+| with_open_repeatable_read_transaction.table_outbox.total_size_bytes | 13754368 | 13811712 | 13778944 | 13778944 | 13754368 to 13811712 |
+| with_open_repeatable_read_transaction.table_outbox.autovacuum_runs | 15 | 15 | 15 | 15 | 15 to 15 |
+| with_open_repeatable_read_transaction.table_attempt_default.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_open_repeatable_read_transaction.table_attempt_default.live_tuples | 450010 | 450010 | 450010 | 450010 | 450010 to 450010 |
+| with_open_repeatable_read_transaction.table_attempt_default.total_size_bytes | 45031424 | 45121536 | 45088768 | 45088768 | 45031424 to 45121536 |
+| with_open_repeatable_read_transaction.table_attempt_default.autovacuum_runs | 9 | 9 | 9 | 9 | 9 to 9 |
+| with_open_repeatable_read_transaction.table_endpoint.dead_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_open_repeatable_read_transaction.table_endpoint.live_tuples | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_open_repeatable_read_transaction.table_endpoint.total_size_bytes | 32768 | 32768 | 32768 | 32768 | 32768 to 32768 |
+| with_open_repeatable_read_transaction.table_endpoint.autovacuum_runs | 0 | 0 | 0 | 0 | 0 to 0 |
+| with_open_repeatable_read_transaction.table_sequence_counter.dead_tuples | 350290 | 350440 | 349980 | 350290 | 349980 to 350440 |
+| with_open_repeatable_read_transaction.table_sequence_counter.live_tuples | 10 | 10 | 10 | 10 | 10 to 10 |
+| with_open_repeatable_read_transaction.table_sequence_counter.total_size_bytes | 42770432 | 42778624 | 42704896 | 42770432 | 42704896 to 42778624 |
+| with_open_repeatable_read_transaction.table_sequence_counter.autovacuum_runs | 15 | 15 | 15 | 15 | 15 to 15 |
 
 #### Replay 10,000 during live traffic
 
